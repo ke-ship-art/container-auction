@@ -1,0 +1,117 @@
+.vault-body { flex: 1; }
+.vault-tickets {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); align-content: start;
+  gap: 14px; padding: 6px;
+}
+.pawn-ticket {
+  position: relative; isolation: isolate; color: #3e281c;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start;
+  min-width: 0; gap: 7px 10px; padding: 13px 14px 15px 11px;
+  font-family: KaiTi, STKaiti, "Noto Serif CJK SC", "Songti SC", serif;
+  filter: drop-shadow(2px 4px 3px #100b089a);
+}
+.pawn-ticket::before, .pawn-ticket::after { content: ""; position: absolute; pointer-events: none; z-index: -1; }
+.pawn-ticket::before {
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 61%, #78502915 61.6%, #fff8d172 62%, transparent 62.5%),
+    radial-gradient(ellipse at 4% 78%, #9d644241, transparent 36%),
+    radial-gradient(ellipse at 88% 14%, #af784b31, transparent 27%),
+    repeating-linear-gradient(164deg, transparent 0 3px, #774d2912 3px 4px, transparent 4px 9px),
+    repeating-linear-gradient(11deg, transparent 0 7px, #fff7dd30 7px 8px, transparent 8px 11px),
+    radial-gradient(ellipse at 45% 31%, #f1dfb6 12%, #e6cc9b 64%, #bd955f 100%);
+  clip-path: polygon(0 3%, 2% 1%, 8% 1.5%, 15% 0, 25% 1%, 35% .4%, 53% 1%, 71% 0, 89% 1.5%, 96% .5%, 100% 2%,
+    99.5% 17%, 100% 28%, 99.4% 48%, 100% 62%, 99.3% 80%, 100% 96%, 98% 99%, 92% 98%, 89% 100%, 77% 98.4%, 68% 100%,
+    55% 98.5%, 46% 99.6%, 39% 98.4%, 28% 100%, 17% 98.8%, 8% 99.9%, 1% 98%, 0 91%, .5% 76%, 0 62%, .5% 46%, 0 23%, .5% 14%);
+}
+.pawn-ticket::after { inset: 6px 7px 7px; border: 3px double #7c503972; }
+.ticket-binding {
+  grid-row: 1 / span 4; align-self: stretch; writing-mode: vertical-rl; letter-spacing: .24em;
+  text-align: center; padding: 3px 4px; border-inline: 1px solid #956d50;
+  color: #75402c; font-size: 13px; font-weight: 800;
+}
+.ticket-header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 7px; align-items: baseline; border-bottom: 1px solid #956d50; padding-bottom: 2px; font-size: 14px; }
+.ticket-header span { color: #70432c; font-size: 12px; white-space: nowrap; }
+.ticket-relic, .pledge-relic { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ticket-relic strong, .pledge-relic strong { display: block; overflow-wrap: anywhere; }
+.ticket-relic small, .ticket-footer > small { color: #633e2b; font-size: 12px; }
+.ticket-relic .stock-icon { width: 32px; height: 32px; flex-shrink: 0; background: #594437; }
+.pledge-relic small { color: var(--muted); font-size: 12px; }
+.ticket-terms {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  padding-block: 4px; border-block: 1px solid var(--line-soft);
+}
+.ticket-terms dt { color: var(--muted); font-size: 11px; }
+.ticket-terms dd { color: var(--gold); font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+.pawn-ticket .ticket-terms { border-color: #956d50; }
+.pawn-ticket .ticket-terms > div + div { border-left: 1px solid #956d506e; padding-left: 4px; }
+.pawn-ticket .ticket-terms dt { color: #633e2b; }
+.pawn-ticket .ticket-terms dd { color: #493022; }
+.ticket-footer { display: flex; justify-content: space-between; gap: 4px; align-items: center; }
+.vault-history-title { margin: 14px 6px 4px; border-top: 1px solid #9b845d; padding-top: 8px; font-size: 15px; color: #f2deb0; }
+.archived-ticket .ticket-binding { grid-row: 1 / span 3; }
+.ticket-seal {
+  --ink: #8c2b29;
+  --seal-angle: -7deg;
+  position: relative; flex-shrink: 0; display: grid; justify-items: center;
+  min-width: 58px; padding: 2px 4px 3px; border: 3px double currentColor; border-radius: 3px 1px 4px 2px;
+  color: var(--ink); line-height: 1.02; transform: rotate(var(--seal-angle));
+  mix-blend-mode: multiply;
+}
+.ticket-seal b { font-size: 21px; letter-spacing: .08em; }
+.ticket-seal small { font-size: 10px; font-weight: 800; letter-spacing: .05em; }
+.ticket-seal::after {
+  content: ""; position: absolute; inset: -2px; pointer-events: none;
+  background: repeating-linear-gradient(118deg, transparent 0 4px, #efd3ab70 4px 5px, transparent 5px 8px);
+}
+.seal-redeemed { --ink: #2c6451; --seal-angle: 5deg; }
+.seal-forfeited { --ink: #623677; --seal-angle: -9deg; }
+.seal-forfeited::after {
+  background: linear-gradient(111deg, transparent 46%, #ebcca6 47% 49%, transparent 50%);
+  clip-path: polygon(74% 0, 85% 0, 58% 29%, 66% 42%, 38% 67%, 42% 78%, 23% 100%, 12% 100%, 31% 76%, 28% 65%, 55% 41%, 47% 29%);
+}
+.seal-fake { --ink: #4e4b45; --seal-angle: -4deg; }
+.seal-imprint { animation: seal-imprint .32s both; }
+.seal-imprint.seal-forfeited { animation-duration: .44s; }
+@keyframes seal-imprint {
+  0% { opacity: 0; transform: translateY(-13px) rotate(var(--seal-angle)) scale(1.5); }
+  45% { opacity: 1; transform: rotate(var(--seal-angle)) scale(.93); }
+  70% { transform: rotate(var(--seal-angle)) scale(1.03); }
+  100% { opacity: 1; transform: rotate(var(--seal-angle)); }
+}
+.visitor-indicators { display: flex; align-items: center; justify-content: end; gap: 4px; }
+.borrower-receipt { display: grid; gap: 4px; font-size: 13px; color: #e0cfaf; }
+.borrower-receipt .button { justify-self: start; min-height: 32px; padding: 3px 8px; font-size: 13px; }
+.shop-reputation { padding: 2px 5px; border: 1px solid #b48965; border-radius: 4px; color: #ffe0b9; font-size: 11px; white-space: nowrap; }
+.pledge-mark { background: #635039; color: #ffde9d; }
+.pledge-relic { padding: 4px; border: 1px solid #8b785a; border-radius: 6px; background: #46332b; }
+#borrower-quote:has(.pledge-relic) {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center;
+}
+#borrower-quote .pledge-relic { grid-area: 1 / 2; }
+#borrower-quote > :is(.counter-voice, .ticket-terms, .pledge-actions, .borrower-receipt, .inspection-clue, .pledge-check) { grid-column: 1 / -1; }
+.inspect-pledge { align-self: start; min-height: 29px; padding: 2px 7px; font-size: 13px; }
+.inspection-clue { display: grid; gap: 2px; padding: 4px 6px; border-left: 2px solid #c8ab73; background: #362722; color: #f7e0bf; font-size: 13px; }
+.inspection-clue strong { color: #fff1d4; font-size: 12px; }
+.pledge-actions { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(50px, .65fr); gap: 4px; flex: 0 0 auto; }
+.pledge-actions .button { flex-direction: column; gap: 1px; white-space: normal; min-width: 0; padding-inline: 2px; font-size: 13px; }
+.pledge-actions small { display: block; color: var(--gold); font-size: 11px; }
+@media (max-height: 455px) {
+  .pledge-relic .stock-icon { width: 25px; height: 25px; }
+  .pledge-relic strong, .ticket-terms dd { font-size: 14px; }
+  .ticket-terms { padding-block: 2px; }
+  .inspect-pledge { min-height: 24px; }
+}
+@media (max-width: 360px) {
+  #borrower-quote .pledge-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pledge-actions .button { font-size: 12px; }
+  .vault-tickets { padding: 3px; }
+  .pawn-ticket { column-gap: 6px; }
+}
+@media (max-width: 360px) and (max-height: 620px) {
+  .shop-quote:has(.pledge-relic) { padding: 5px; gap: 4px; }
+  .pledge-relic .stock-icon { width: 28px; height: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seal-imprint { animation: none; }
+}

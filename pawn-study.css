@@ -1,0 +1,141 @@
+.button.handbook-toggle {
+  border-color: #a18152;
+  background: #504938;
+  color: #ffe4ad;
+  white-space: nowrap;
+}
+.handbook-toggle [data-icon] { color: #eac780; }
+
+.pawn-study {
+  max-height: calc(100dvh - 22px);
+  padding: 13px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #a2825c;
+  border-radius: 10px;
+  color: #f7dfae;
+  background: linear-gradient(145deg, #46372d, #2e251f);
+  box-shadow: 0 18px 68px #100a07ac, inset 0 0 0 3px #bb8b5b28;
+}
+.pawn-study::backdrop { background: #141410c7; }
+.study-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px 9px;
+}
+.study-heading h2 { font: 700 clamp(18px, 4vw, 27px) KaiTi, STKaiti, "Noto Serif CJK SC", serif; }
+.study-heading .icon-button { width: 36px; height: 36px; background: #352923; border-color: #98724e; }
+
+.handbook-dialog { width: min(calc(100vw - 20px), 655px); }
+.handbook-spread {
+  display: grid;
+  grid-template-columns: minmax(93px, .48fr) minmax(0, 1.5fr);
+  border: 1px solid #9d7143;
+  border-radius: 3px 7px 7px 3px;
+  box-shadow: 0 2px 0 #664e35, 0 4px 0 #b38b59, 0 6px 0 #523c29;
+}
+#handbook-chapters {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px 15px;
+  border-right: 1px solid #9c7149;
+  background: repeating-linear-gradient(0deg, transparent 0 26px, #b5936f2b 26px 27px), linear-gradient(90deg, #926d4d, #6b4735);
+}
+#handbook-chapters button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: #ffedca;
+  line-height: 1.2;
+}
+#handbook-chapters button:hover { background: #36251b55; }
+#handbook-chapters button[aria-pressed="true"] { border-color: #dec194; color: #48291d; background: #ead1a4; font-weight: 700; }
+.handbook-page {
+  min-width: 0;
+  padding: clamp(12px, 4vw, 32px);
+  border-radius: 0 6px 6px 0;
+  color: #482f23;
+  background:
+    linear-gradient(90deg, #56341b48, transparent 9%),
+    repeating-linear-gradient(8deg, transparent 0 7px, #6c43220d 7px 8px, transparent 8px 11px),
+    radial-gradient(ellipse at 60% 24%, #f6e5bd, #e8ce9f 80%, #cfa676);
+}
+.handbook-page header { display: flex; align-items: center; gap: 9px; padding-bottom: 8px; border-bottom: 3px double #9d6d4d; }
+.handbook-relic { display: grid; flex: 0 0 auto; place-items: center; width: 34px; height: 34px; border: 1px solid #a07653; color: #7b3127; }
+.handbook-page h3 { font: 700 clamp(19px, 4vw, 25px) KaiTi, STKaiti, "Noto Serif CJK SC", serif; }
+.handbook-page header p { font-size: 12px; }
+.handbook-page dl { display: grid; gap: 11px; margin-top: 13px; font-size: 15px; line-height: 1.55; }
+.handbook-page dt { color: #783428; font-weight: 800; }
+.handbook-page dd { margin-top: 2px; }
+
+.ticket-open {
+  position: absolute;
+  z-index: 1;
+  inset: 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #75402c;
+  cursor: zoom-in;
+}
+.ticket-open span { position: absolute; left: 10px; bottom: 9px; }
+.ticket-open:hover, .ticket-open:focus-visible { box-shadow: inset 0 0 0 1px #75402c8c; }
+.ticket-open:focus-visible { outline-color: #f5d8a2; }
+.ticket-dialog { width: min(calc(100vw - 20px), 690px); }
+.ticket-detail { padding: 5px 4px 11px; }
+.ticket-detail .pawn-ticket {
+  gap: clamp(7px, 2vw, 17px) clamp(8px, 3vw, 23px);
+  padding: clamp(15px, 3.8vw, 35px);
+  animation: ticket-unfold .5s ease-out both;
+}
+.ticket-detail .pawn-ticket::before {
+  background:
+    linear-gradient(92deg, transparent 60.9%, #7850292b 61.5%, #fff7d6af 61.9%, transparent 62.5%),
+    linear-gradient(174deg, transparent 69.9%, #7d4e2826 70.3%, #fff8d883 70.8%, transparent 71.2%),
+    repeating-linear-gradient(13deg, transparent 0 6px, #fff1c846 6px 7px, transparent 7px 9px),
+    radial-gradient(ellipse at 78% 8%, #a8754138, transparent 40%),
+    radial-gradient(ellipse at 48% 38%, #fae8bf 12%, #e7cb93 69%, #be945c 100%);
+}
+.ticket-detail .pawn-ticket::after { inset: 8px 9px 9px; border-color: #8252319c; }
+.ticket-detail .ticket-binding { font-size: clamp(15px, 3vw, 22px); }
+.ticket-detail .ticket-header, .ticket-detail .ticket-relic strong { font-size: clamp(17px, 4.4vw, 27px); }
+.ticket-detail .ticket-header span, .ticket-detail .ticket-relic small, .ticket-detail .ticket-footer > small,
+.ticket-detail .ticket-terms dt { font-size: clamp(12px, 2.7vw, 15px); }
+.ticket-detail .ticket-terms dd { font-size: clamp(18px, 4vw, 28px); }
+.ticket-detail .ticket-seal {
+  min-width: clamp(69px, 16vw, 107px);
+  padding: 4px 5px;
+  border-width: 4px;
+  mask-image: radial-gradient(circle at 38% 42%, #0003 0 .6px, #000 .95px), radial-gradient(circle at 74% 78%, #0005 0 .55px, #000 1px);
+  mask-size: 6px 7px, 11px 8px;
+  mask-composite: intersect;
+}
+.ticket-detail .ticket-seal b { font-size: clamp(24px, 5vw, 36px); }
+.ticket-detail .ticket-seal small { font-size: clamp(11px, 2.6vw, 15px); }
+@keyframes ticket-unfold {
+  from { opacity: .78; transform: perspective(850px) rotateX(9deg) rotateZ(-1.8deg) translateY(6px) scale(.975); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (min-width: 886px) and (max-width: 1080px) {
+  .shop-heading { gap: 6px; }
+  .shop-heading .button { min-width: 0; padding-inline: 7px; }
+  .shop-stats { grid-template-columns: repeat(3, minmax(75px, 1fr)); }
+}
+@media (max-width: 490px) {
+  .pawn-study { padding: 9px; }
+  .handbook-spread { grid-template-columns: minmax(0, 1fr); }
+  #handbook-chapters { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 4px; border-right: 0; }
+  #handbook-chapters button { padding-inline: 1px; font-size: 13px; }
+  .handbook-page { border-radius: 0 0 6px 6px; }
+  .handbook-page dl { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticket-detail .pawn-ticket { animation: none; }
+}

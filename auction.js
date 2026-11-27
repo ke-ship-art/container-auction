@@ -1,0 +1,421 @@
+'use strict';
+
+const Auction = ((marine, seasons) => {
+  const STARTING_CASH = 1000;
+  const DURATION = 24_000;
+  const MAX_EXTENSION = 12_000;
+  const SOFT_CLOSE = 5_000;
+  const YOU = 'you';
+  const BLACK_MARKET = 3;
+  const OCEAN_PORT = 4;
+
+  const venues = [
+    { name: '破旧车库', site: '老城区 · 自助仓库', label: '逾期仓储单元', icon: 'garage', image: 'garage.webp', gate: 0, starts: [100, 120, 140, 160], step: 20, scale: 1, appraisal: 265, weights: [31, 48, 17, 3.6, 0.4] },
+    { name: '码头海关', site: '东港 · 海关堆场', label: '留置货运集装箱', icon: 'ship', image: 'dock.webp', gate: 2400, starts: [480, 560, 640, 720], step: 80, scale: 4.4, appraisal: 1250, weights: [25, 44, 23, 7, 1] },
+    { name: '私人庄园', site: '北岭 · 私人庄园', label: '庄园寄存库房', icon: 'estate', image: 'estate.webp', gate: 9000, starts: [1800, 2100, 2400, 2700], step: 300, scale: 17, appraisal: 5900, weights: [17, 43, 28, 10, 2] },
+    { name: '深夜地下黑市', site: '深夜 · 地下拍卖会', label: '20% 集装箱查封风险', icon: 'lock', image: 'black-market.webp', gate: 15000, fee: 1500, black: true, starts: [3500, 4500, 5500], step: 500, scale: 20, appraisal: 13_500, weights: [14, 36, 29, 17, 4] },
+    { name: '远洋港口', site: '远洋港口 · 40尺重型海运集装箱', label: '整托盘竞拍', icon: 'ship', image: 'dock.webp', gate: 35000, ocean: true, starts: [8000, 9000, 10000, 11000, 12000], step: 1000, appraisal: 17400 },
+  ];
+  const blackStock = [
+    ['走私珠宝', 'watch', 'rare'], ['绝版法老黄金', 'watch', 'legend'], ['失传古籍', 'book', 'legend'],
+    ['失落王朝金面具', 'vase', 'legend'], ['王室彩钻怀表', 'watch', 'legend'], ['古王印玺', 'vase', 'rare'],
+  ];
+  const rivals = [
+    { id: 'shen', name: '沈老板', mark: '沈', style: '稳健估价', color: 'sage', factor: 0.77, pace: 1, delay: 3500 },
+    { id: 'fang', name: '方小刀', mark: '方', style: '快速抬价', color: 'copper', factor: 1.02, pace: 2, delay: 1950 },
+    { id: 'xu', name: '许伯', mark: '许', style: '压秒出手', color: 'violet', factor: 0.92, pace: 1, delay: 10_000 },
+  ];
+  const conditions = [
+    { name: '门板锈蚀，墙角返潮', factor: 0.78 },
+    { name: '门板掉漆，室内干燥', factor: 0.96 },
+    { name: '有搬运痕迹，封条完好', factor: 1.08 },
+    { name: '维护良好，有防尘布', factor: 1.26 },
+  ];
+  const itemConditions = {
+    stained: { key: 'stained', name: '重度污损', percent: 35, damaged: true },
+    worn: { key: 'worn', name: '表面磨损', percent: 60, damaged: true },
+    good: { key: 'good', name: '成色良好', percent: 100 },
+    perfect: { key: 'perfect', name: '完美无瑕', percent: 130 },
+    restored: { key: 'restored', name: '精美翻新', percent: 125 },
+    pristine: { key: 'pristine', name: '极品原装', percent: 140 },
+  };
+  const categories = {
+    box: { clue: '旧纸箱和一截打包带', signal: 0.87 },
+    chair: { clue: '木质家具的一角', signal: 0.98 },
+    radio: { clue: '格栅面板和一根电线', signal: 1.03 },
+    camera: { clue: '印有镜头图案的硬壳盒', signal: 1.17 },
+    vase: { clue: '有蓝色纹样的瓷器边缘', signal: 1.15 },
+    picture: { clue: '防尘布下露出一截画框', signal: 1.23 },
+    watch: { clue: '一只带扣的小型收纳盒', signal: 1.06 },
+    book: { clue: '泛黄的纸脊和一本册子', signal: 1.01 },
+  };
+  const grades = [
+    { name: '废旧', key: 'scrap', range: [8, 35], stock: [
+      ['受潮纸箱', 'box'], ['坏掉的收音机', 'radio'], ['裂纹花盆', 'vase'], ['缺腿折椅', 'chair'], ['褪色海报', 'picture'],
+    ] },
+    { name: '普通', key: 'common', range: [40, 100], stock: [
+      ['二手电饭锅', 'radio'], ['老式台灯', 'chair'], ['家用相机', 'camera'], ['成套工具箱', 'box'], ['旧唱片集', 'book'], ['手绘陶碗', 'vase'],
+    ] },
+    { name: '精品', key: 'fine', range: [110, 235], stock: [
+      ['复古胆机', 'radio'], ['原木工坊椅', 'chair'], ['胶片旁轴相机', 'camera'], ['景泰蓝花瓶', 'vase'], ['机械怀表', 'watch'], ['签名版画', 'picture'],
+    ] },
+    { name: '稀有', key: 'rare', range: [290, 680], stock: [
+      ['青花缠枝纹瓷瓶', 'vase'], ['限量纪念腕表', 'watch'], ['初版摄影集', 'book'], ['古董座钟', 'watch'], ['私人藏家油画', 'picture'],
+    ] },
+    { name: '传世', key: 'legend', range: [900, 2100], stock: [
+      ['绝版馆藏名画', 'picture'], ['孤本雕版古籍', 'book'], ['有传承记录的官窑瓷', 'vase'], ['百年珐琅怀表', 'watch'], ['收藏级早期电影机', 'camera'],
+    ] },
+  ];
+
+  const roll = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
+  const pick = (rng, list) => list[roll(rng, 0, list.length - 1)];
+  const lowestBid = (round) => round.leader ? round.price + round.venue.step : round.price;
+  const tacticPrice = (round) => round.price + 3 * round.venue.step;
+  const galleryWorth = (run) => run.museum.items.reduce((sum, item) => sum + item.value, 0);
+  const prestigeWorth = (run) => run.cash + galleryWorth(run);
+  const blackBanRounds = (run) => Math.max(0, (run.blackBanUntil ?? 0) - (run.museum.lastRound ?? 0));
+  const consignmentLive = (run) => run.consignment?.phase === 'live';
+  function unlocked(run, index) {
+    const venue = venues[index];
+    if (venue.black || venue.ocean) return (venue.black && run.blackUnlocked)
+      || Math.max(run.peakPrestige ?? 0, prestigeWorth(run)) >= venue.gate;
+    return run.peak >= venue.gate;
+  }
+  const canBook = (run, index) => unlocked(run, index) && (!venues[index].black || !blackBanRounds(run))
+    && run.cash >= venues[index].starts[0] + (venues[index].fee ?? 0);
+  const valueFor = (baseValue, condition) => Math.max(1, Math.round(baseValue * condition.percent / 100));
+  const invested = (item) => item.cost + (item.repairCost ?? 0);
+
+  function rollCondition(rng, shift = 0, damage = 1) {
+    if (damage !== 1) {
+      const draw = rng();
+      const base = Math.max(0, .50 - shift);
+      const affected = Math.min(1, base * damage);
+      const ruined = Math.min(affected, Math.max(0, .24 - shift) * damage);
+      const good = affected + (1 - affected) * ((Math.min(1, .87 - shift) - base) / (1 - base));
+      return draw < ruined ? itemConditions.stained : draw < affected ? itemConditions.worn
+        : draw < good ? itemConditions.good : itemConditions.perfect;
+    }
+    const ticket = rng() + shift;
+    return ticket < .24 ? itemConditions.stained : ticket < .50 ? itemConditions.worn
+      : ticket < .87 ? itemConditions.good : itemConditions.perfect;
+  }
+
+  function reappraise(key, scale, rng) {
+    const { name, range } = grades.find((grade) => grade.key === key);
+    return { grade: { key, name }, baseValue: Math.round(roll(rng, ...range) * scale) };
+  }
+
+  function createRun(id) {
+    return { id, cash: STARTING_CASH, peak: STARTING_CASH, lotNumber: 1, wins: 0,
+      peakWorth: STARTING_CASH, realized: 0, inventory: [], equipment: {}, repair: null, highestVenue: 0, blackUnlocked: false,
+      museum: { items: [], earned: 0, lastRound: 0, day: 1 }, badges: [],
+      peakPrestige: STARTING_CASH, peakRealized: 0, rivalry: { streak: 0, opponents: {} },
+      entries: [{ lot: 0, label: '开局本金', amount: STARTING_CASH, balance: STARTING_CASH }] };
+  }
+
+  function hydrateRivalry(run) {
+    return run.rivalry ??= { streak: 0, opponents: {} };
+  }
+
+  function rivalHistory(run, actor) {
+    return hydrateRivalry(run).opponents[actor] ??= { snatched: 0, intimidated: 0, heat: 0 };
+  }
+
+  function rivalRelation(run, actor) {
+    const history = run.rivalry?.opponents?.[actor];
+    if (!history) return null;
+    if (history.snatched >= 2 || history.heat >= 4) return 'feud';
+    if (history.intimidated > 0) return 'wary';
+    return history.snatched > 0 || history.heat > 0 ? 'recognizes' : null;
+  }
+
+  function rememberRound(run, round) {
+    const history = hydrateRivalry(run);
+    const won = round.leader === YOU;
+    history.streak = won ? history.streak + 1 : 0;
+    const exchanges = new Map();
+    let previous = null;
+    let snatched = null;
+    for (const bid of round.events) {
+      if (bid.type !== 'bid') continue;
+      if (previous && (previous === YOU) !== (bid.actor === YOU)) {
+        const actor = previous === YOU ? bid.actor : previous;
+        exchanges.set(actor, (exchanges.get(actor) ?? 0) + 1);
+      }
+      if (bid.actor === YOU) snatched = bid.late ? previous : null;
+      previous = bid.actor;
+    }
+    for (const [actor, exchangesWithPlayer] of exchanges) {
+      if (exchangesWithPlayer >= 2) {
+        const rival = rivalHistory(run, actor);
+        rival.heat = Math.min(9, rival.heat + 1);
+      }
+    }
+    if (won && snatched && snatched !== YOU) {
+      rivalHistory(run, snatched).snatched += 1;
+      return snatched;
+    }
+    return null;
+  }
+
+  const inventoryWorth = (run) => run.inventory.reduce((sum, item) => sum + item.value, 0);
+  const pledgedWorth = (run) => Math.floor((run.pledges?.tickets ?? []).reduce((sum, ticket) => sum + ticket.item.value, 0) / 2);
+
+  function trackWorth(run) {
+    run.peakWorth = Math.max(run.peakWorth, prestigeWorth(run) + inventoryWorth(run) + pledgedWorth(run));
+    run.peakPrestige = Math.max(run.peakPrestige, prestigeWorth(run));
+    run.blackUnlocked ||= run.peakPrestige >= venues[BLACK_MARKET].gate;
+  }
+
+  function createRound(run, index, rng = Math.random, plan) {
+    if (!plan && !canBook(run, index)) throw new Error('当前资金无法进入这个场地。');
+    const venue = venues[index];
+    const number = plan?.number ?? run.lotNumber;
+    const market = seasons.at(run, number);
+    const source = plan?.source;
+    const condition = pick(rng, conditions);
+    const cargo = venue.ocean ? marine.load(rng) : null;
+    const items = cargo ? cargo.items.map(({ quality, ...item }) => ({ ...item, grade: grades.find(({ key }) => key === quality) })) : [];
+    const scale = venue.ocean ? 24 : venue.scale * condition.factor;
+    const itemCount = cargo ? 0 : roll(rng, 3, 5);
+    for (let i = 0; i < itemCount; i += 1) {
+      if (venue.black && rng() < .65) {
+        const [name, icon, key] = pick(rng, blackStock.filter(([name]) => !items.some((item) => item.name === name)));
+        const grade = grades.find((grade) => grade.key === key);
+        items.push({ name, icon, grade, premium: true, baseValue: roll(rng, 20_000, 38_461), scale });
+        continue;
+      }
+      let ticket = rng() * 100;
+      const grade = grades.find((_, n) => (ticket -= venue.weights[n]) < 0) ?? grades.at(-1);
+      const available = grade.stock.filter(([name]) => !items.some((item) => item.name === name));
+      const fitting = source?.icons && available.filter(([, icon]) => source.icons.includes(icon));
+      const [name, icon] = pick(rng, fitting?.length && rng() < .72 ? fitting : available);
+      const base = roll(rng, ...grade.range);
+      items.push({ name, icon, grade, baseValue: Math.round(base * venue.scale * condition.factor), scale });
+    }
+    const category = categories[pick(rng, items).icon];
+    const price = plan?.price ?? pick(rng, venue.starts.filter((start) => start + (venue.fee ?? 0) <= run.cash));
+    const estimate = venue.appraisal * condition.factor * category.signal;
+    let scopeTarget = null;
+    if (venue.black && rng() < .20) {
+      const slot = roll(rng, 0, items.length - 1);
+      items[slot] = { name: '封存违禁品', icon: 'lock', grade: { name: '违禁', key: 'contraband' }, baseValue: 0, contraband: true };
+      if (rng() < .60) scopeTarget = slot;
+    }
+    const ai = rivals.map((rival) => ({
+      ...rival, ceiling: Math.round(estimate * rival.factor * (0.74 + rng() * 0.60) * (market.bidderBudget ?? 1)), nextAt: 0, passed: false,
+    }));
+    const appraised = items.map(({ conditionShift, ...item }) => {
+      if (item.contraband) return { ...item, value: 0 };
+      const damage = index === 1 || venue.ocean ? market.damage : undefined;
+      const condition = rollCondition(rng, (conditionShift ?? 0) + (source?.shift ?? 0), damage);
+      return { ...item, condition, value: valueFor(item.baseValue, condition) };
+    });
+    if (cargo && appraised.every((item) => item.condition === appraised[0].condition)) {
+      const item = appraised.at(-1);
+      const alternate = { stained: 'worn', worn: 'stained', good: 'perfect', perfect: 'good' };
+      item.condition = itemConditions[alternate[item.condition.key]];
+      item.value = valueFor(item.baseValue, item.condition);
+    }
+    return {
+      phase: 'ready', index, venue, number, condition, clue: cargo ? '两座封膜托盘，内容待报关清单核对' : category.clue,
+      ...(cargo ? { cargo: { route: cargo.route, pallets: cargo.pallets } } : {}),
+      scopeTarget,
+      revealed: new Set(), surveys: {}, price, startPrice: price, leader: null, folded: false,
+      ai, items: appraised,
+      events: [{ type: 'host', amount: price, time: 0 }],
+    };
+  }
+
+  function start(round, now, rng = Math.random) {
+    if (round.phase !== 'ready') return false;
+    round.phase = 'live';
+    round.startedAt = now;
+    round.deadline = now + DURATION;
+    round.nextBidAt = now;
+    round.ai.forEach((rival) => { rival.nextAt = now + rival.delay + roll(rng, 0, 1000); });
+    round.events.push({ type: 'start', time: 0 });
+    return true;
+  }
+
+  function enter(run, round, now, rng = Math.random) {
+    const fee = round.venue.fee ?? 0;
+    if (!canBook(run, round.index) || consignmentLive(run) || round.startPrice + fee > run.cash || !start(round, now, rng)) return false;
+    if (fee) post(run, { lot: round.number, venue: round.venue.name }, '黑市门票', -fee, -fee);
+    for (const relation of ['feud', 'wary', 'recognizes']) {
+      for (const rival of round.ai) {
+        if (rivalRelation(run, rival.id) === relation) {
+          round.events.push({ type: 'rival-intro', actor: rival.id, cue: relation, time: 0 });
+        }
+      }
+    }
+    return true;
+  }
+
+  function placeBid(round, actor, amount, now, cue) {
+    const previousDeadline = round.deadline;
+    round.price = amount;
+    round.leader = actor;
+    round.nextBidAt = now + 1350;
+    round.deadline = Math.max(round.deadline, Math.min(now + SOFT_CLOSE, round.startedAt + DURATION + MAX_EXTENSION));
+    const event = { type: 'bid', actor, amount, time: now - round.startedAt };
+    if (cue) event.cue = cue;
+    if (previousDeadline - now <= SOFT_CLOSE) event.late = true;
+    if (round.deadline > previousDeadline) {
+      event.extension = { added: round.deadline - previousDeadline, remaining: round.deadline - now };
+    }
+    round.events.push(event);
+    return event;
+  }
+
+  function playerBid(run, round, extra, now) {
+    const amount = lowestBid(round) + (extra ? round.venue.step : 0);
+    if (!canBid(run, round, amount, now)) return false;
+    placeBid(round, YOU, amount, now);
+    return true;
+  }
+
+  function canBid(run, round, amount, now) {
+    return round.phase === 'live' && now < round.deadline && round.leader !== YOU && !round.folded && amount <= run.cash;
+  }
+
+  function tacticalBid(run, round, now, rng = Math.random) {
+    const amount = tacticPrice(round);
+    if (!canBid(run, round, amount, now)) return false;
+    const bid = placeBid(round, YOU, amount, now);
+    const success = rng() < .75;
+    const shen = round.ai.find((rival) => rival.id === 'shen');
+    const fang = round.ai.find((rival) => rival.id === 'fang');
+    const shenPassed = success && !shen.passed;
+    const fangSlowed = success && !fang.passed;
+    bid.tactic = { success, shenPassed, fangSlowed };
+    if (shenPassed) {
+      shen.passed = true;
+      rivalHistory(run, shen.id).intimidated += 1;
+      round.events.push({ type: 'reaction', actor: shen.id, cue: 'intimidated', time: bid.time });
+    }
+    if (fangSlowed) {
+      fang.nextAt = Math.max(fang.nextAt, now + 4200);
+      rivalHistory(run, fang.id).intimidated += 1;
+      round.events.push({ type: 'reaction', actor: fang.id, cue: 'slowed', time: bid.time });
+    }
+    return true;
+  }
+
+  function fold(round, now) {
+    if (round.phase !== 'live' || now >= round.deadline || round.leader === YOU || round.folded) return false;
+    round.folded = true;
+    round.events.push({ type: 'fold', actor: YOU, time: now - round.startedAt });
+    return true;
+  }
+
+  function post(run, source, label, amount, profit = null) {
+    run.cash += amount;
+    run.peak = Math.max(run.peak, run.cash);
+    if (profit !== null) run.realized += profit;
+    run.peakRealized = Math.max(run.peakRealized, run.realized);
+    trackWorth(run);
+    run.entries.push({ ...source, label, amount, balance: run.cash, profit });
+  }
+
+  function close(run, round) {
+    if (round.phase !== 'live') return;
+    const snatched = rememberRound(run, round);
+    round.events.push({ type: 'close', actor: round.leader, amount: round.leader ? round.price : 0,
+      time: round.deadline - round.startedAt, ...(snatched ? { snatched } : {}) });
+    if (round.leader === YOU) {
+      round.phase = 'reveal';
+      run.wins += 1;
+      post(run, { lot: round.number, venue: round.venue.name }, '拍品成交', -round.price);
+    } else {
+      round.phase = 'done';
+    }
+  }
+
+  function advance(run, round, now, rng = Math.random) {
+    if (round.phase !== 'live') return false;
+    if (now >= round.deadline) {
+      close(run, round);
+      return true;
+    }
+    if (now < round.nextBidAt) return false;
+    const minimum = lowestBid(round);
+    let changed = false;
+    for (const rival of round.ai) {
+      if (rival.passed || round.leader === rival.id) continue;
+      if (rival.ceiling < minimum) {
+        rival.passed = true;
+        round.events.push({ type: 'pass', actor: rival.id, cue: 'price-pass', time: now - round.startedAt });
+        changed = true;
+        continue;
+      }
+      if (now < rival.nextAt || (rival.id === 'xu' && round.deadline - now > 4600)) continue;
+      const aggressive = rival.pace === 2 && rng() < 0.47;
+      const jump = minimum + round.venue.step;
+      const jumped = aggressive && jump <= rival.ceiling;
+      const cue = jumped ? 'aggressive' : rival.id === 'xu' ? 'snipe' : rival.id === 'shen' ? 'steady' : 'raise';
+      placeBid(round, rival.id, jumped ? jump : minimum, now, cue);
+      rival.nextAt = now + roll(rng, 2100, 3800);
+      return true;
+    }
+    return changed;
+  }
+
+  function rivalMood(round, rival, now) {
+    if (round.phase !== 'live') return rival.passed ? 'passed' : 'calm';
+    const last = round.events.findLast(({ actor }) => actor === rival.id);
+    const recent = last && now - round.startedAt - last.time < 2200;
+    if (recent && last.type === 'reaction') return 'shaken';
+    if (rival.passed) return 'passed';
+    if (recent && last.type === 'rival-intro' && last.cue === 'wary') return 'hesitating';
+    if (last?.cue === 'slowed' && now < rival.nextAt) return 'hesitating';
+    const price = round.leader === rival.id ? round.price : lowestBid(round);
+    const remaining = 1 - price / Math.max(1, rival.ceiling);
+    if (remaining < (rival.id === 'shen' ? .20 : .14)) return 'hesitating';
+    if (rival.id === 'xu' && round.deadline - now > SOFT_CLOSE) return 'lurking';
+    return recent && ['aggressive', 'raise', 'snipe', 'feud'].includes(last.cue) ? 'bluffing' : 'calm';
+  }
+
+  function skip(run, round, now, rng = Math.random) {
+    if (!round.folded || round.phase !== 'live') return;
+    for (let time = now; round.phase === 'live'; time += 125) advance(run, round, time, rng);
+  }
+
+  function itemCost(round, index) {
+    return Math.floor(round.price / round.items.length) + Number(index < round.price % round.items.length);
+  }
+
+  function reveal(run, round, index) {
+    if (round.phase !== 'reveal' || !Number.isInteger(index) || !round.items[index] || round.revealed.has(index)) return false;
+    const item = round.items[index];
+    round.revealed.add(index);
+    const source = { lot: round.number, venue: round.venue.name };
+    if (item.contraband) {
+      const fine = Math.ceil(3 * round.price / 10);
+      round.seizure = { fine };
+      post(run, source, '海关查封罚款', -fine, -fine);
+    } else run.inventory.push({
+      id: `${round.number}-${index + 1}`, name: item.name, icon: item.icon, condition: item.condition,
+      grade: { key: item.grade.key, name: item.grade.name },
+      cost: itemCost(round, index), repairCost: 0, baseValue: item.baseValue, scale: item.scale,
+      value: item.value, ...source, listing: null,
+      ...(round.cargo ? { pallet: item.pallet, route: round.cargo.route } : {}),
+    });
+    trackWorth(run);
+    if (round.revealed.size === round.items.length) {
+      round.intake = { count: round.items.length - Number(Boolean(round.seizure)), market: round.items.reduce((sum, item) => sum + item.value, 0) };
+      round.phase = 'done';
+    }
+    return true;
+  }
+
+  return { STARTING_CASH, DURATION, SOFT_CLOSE, YOU, BLACK_MARKET, OCEAN_PORT, blackBanRounds, consignmentLive, venues, rivals,
+    createRun, createRound, hydrateRivalry, rivalRelation, rivalMood, unlocked, canBook, lowestBid,
+    start, enter, playerBid, tacticPrice, tacticalBid, fold, advance, skip, itemCost, reveal, inventoryWorth,
+    galleryWorth, prestigeWorth, pledgedWorth, post, trackWorth,
+    itemConditions, valueFor, invested, reappraise };
+})(typeof module !== 'undefined' && module.exports ? require('./marine-cargo.js') : MarineCargo,
+  typeof module !== 'undefined' && module.exports ? require('./market-seasons.js') : MarketSeasons);
+
+if (typeof module !== 'undefined' && module.exports) module.exports = Auction;

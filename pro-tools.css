@@ -1,0 +1,85 @@
+.auction-tools {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-top: 1px solid #607e7d;
+  background: linear-gradient(100deg, #28221e, #191719);
+}
+.auction-tools:has(.scan-controls[hidden]):has(.scan-report[hidden]) { display: none; }
+.scan-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.scan-controls h3 { margin-right: 4px; color: var(--gold); font-size: 14px; }
+.scan-controls .button { min-height: 30px; padding: 2px 7px; font-size: 13px; }
+.scan-controls .button small { color: #bde9e5; font-size: 11px; }
+.scan-controls [data-action="tools"] { margin-left: auto; }
+.scan-report { display: flex; flex-wrap: wrap; gap: 2px 14px; color: #bcefe7; font-size: 13px; }
+.scan-controls:not([hidden]) + .scan-report:not([hidden]) { margin-top: 5px; }
+.scan-report b { color: var(--neon); }
+.scan-report p { min-width: 0; overflow-wrap: anywhere; }
+.bid-controls .tactic-button {
+  grid-column: 1 / -1;
+  min-height: 34px;
+  color: #ffebc9;
+  background: linear-gradient(110deg, #654438, #543e48);
+  border-color: #d6a176;
+}
+.bid-controls .tactic-button:enabled:hover { background: #8a5b44; border-color: #ffcb82; }
+.bid-controls .tactic-button b, .tactic-note { color: #ffd798; }
+.tactic-note { text-shadow: 0 0 11px #ff9a5c7f; }
+
+.cabinet-grid {
+  display: grid; align-content: start; gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 5px 4px 9px;
+}
+.gear-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  padding: 11px; border: 1px solid #8b8570; border-bottom: 3px solid #9b7a5e;
+  border-radius: 8px; background: radial-gradient(ellipse at 35% 0%, #544136, #261c21 78%);
+}
+.gear-heading { display: flex; align-items: center; gap: 7px; }
+.gear-heading h3 { font-size: 16px; line-height: 1.25; }
+.gear-icon {
+  display: grid; place-items: center; flex: 0 0 auto;
+  width: 34px; height: 34px; color: var(--gold);
+  border: 1px solid #ae8b68; border-radius: 7px; background: #3c3029;
+}
+.gear-content { flex: 1; }
+.gear-content p { color: var(--muted); font-size: 13px; }
+.gear-charge { display: block; margin-top: 6px; color: #b8f0db; font-size: 12px; }
+.gear-card .button { min-height: 35px; font-size: 14px; padding-inline: 5px; }
+.quote-loupe {
+  display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; gap: 5px;
+  min-width: 0; font-size: 13px; color: var(--neon);
+}
+.quote-loupe .button { min-height: 30px; font-size: 13px; padding: 3px 6px; }
+.quote-loupe .button > span { display: inline-flex; }
+.quote-loupe small { color: var(--muted); }
+.quote-loupe strong { color: #baf9ed; }
+.quote-items b { white-space: normal; text-align: right; }
+
+@media (max-width: 885px), (max-height: 520px) {
+  .cabinet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+}
+@media (max-width: 460px) {
+  .auction-tools { padding: 4px 8px; }
+  .scan-controls h3 { flex-basis: 100%; line-height: 1.1; font-size: 13px; }
+  .scan-controls .button { font-size: 12px; }
+  .scan-controls .button svg { display: none; }
+  .gear-card { gap: 5px; padding: 7px; }
+  .gear-heading h3 { font-size: 14px; }
+  .gear-icon { width: 25px; height: 25px; font-size: 13px; }
+}
+@media (min-width: 620px) and (max-height: 455px) {
+  .bid-top { padding-block: 5px; }
+  .bid-readout { margin-top: 4px; padding-block: 4px; }
+  .buyers { margin-bottom: 5px; }
+  .control-note { margin-top: 3px; font-size: 11px; line-height: 1.25; text-align: center; }
+  .bid-controls:has(.tactic-button:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto minmax(0, 1.22fr);
+    gap: 4px;
+  }
+  .bid-controls:has(.tactic-button:not([hidden])) .button {
+    font-size: 12px; min-height: 36px; padding: 2px 4px; flex-wrap: wrap; gap: 0 3px; white-space: normal;
+  }
+  .bid-controls .tactic-button { grid-column: auto; }
+  .quote-loupe .button { min-height: 26px; padding-block: 1px; }
+}

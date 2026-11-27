@@ -1,0 +1,115 @@
+.empire-finale {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: clamp(9px, 2vw, 24px);
+  color: #ffedc5;
+  background: radial-gradient(ellipse at 51% -2%, #86633a 0%, #403733 37%, #21191a 79%);
+  overflow: auto;
+}
+.empire-finale[open] { display: grid; place-items: safe center; }
+.empire-finale::backdrop { background: #181216; }
+#finale-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.coronation {
+  position: relative;
+  width: min(100%, 850px);
+  border: 3px double #e8b767;
+  outline: 1px solid #ad8956;
+  outline-offset: 4px;
+  border-radius: 9px;
+  padding: clamp(12px, 3vw, 29px);
+  background:
+    repeating-linear-gradient(136deg, #ffdb8e0a 0 2px, transparent 2px 14px),
+    linear-gradient(135deg, #574335ed, #281e22f3 72%);
+  box-shadow: 0 0 60px #ffbc4d34;
+}
+.coronation-title { display: grid; justify-items: center; text-align: center; gap: 4px; }
+.coronation-seal {
+  display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
+  background: radial-gradient(circle at 36% 25%, #ffd98d, #a96536);
+  border: 2px solid #fff0ad; box-shadow: 0 0 20px #ffcc659c;
+  color: #503319; font-size: 25px;
+}
+.coronation-title h2 {
+  margin: 0; color: #ffe0a1; font-size: clamp(20px, 4vw, 42px); line-height: 1.18;
+  font-weight: 900; text-shadow: 0 2px #593620, 0 0 18px #ffb64d63;
+}
+.coronation-title p { font-size: 13px; color: #f6dbb4; }
+#finale-titles { color: #ffe5a5; font-weight: 800; }
+.coronation-stats {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+  margin-block: 14px;
+}
+.coronation-stats > div { min-width: 0; padding: 8px 10px; border: 1px solid #ab885c; border-radius: 6px; background: #33251ee8; }
+.coronation-stats dt, .coronation-stats small { color: #ebd6b6; font-size: 12px; }
+.coronation-stats dd, .coronation-stats b { color: #ffdf95; font-size: clamp(16px, 2.4vw, 23px); font-weight: 800; overflow-wrap: anywhere; }
+.coronation-stats b, .coronation-stats small { display: block; }
+.coronation-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.coronation-actions .button { white-space: normal; min-width: 0; text-align: center; }
+.coronation-note { margin-top: 7px; color: #e4d5ba; font-size: 12px; text-align: center; }
+.coronation-replay { display: flex; width: fit-content; min-height: 28px; margin: 7px auto 0; font-size: 12px; }
+.aid-ledger { flex: 0 0 auto; margin-top: 7px; color: #ffdb9d; font-size: 13px; }
+.bid-controls [data-action="aid-open"] { grid-column: 1 / -1; }
+.bid-controls:has([data-action="aid-open"]:not([hidden])):has([data-action="start"]:not([hidden])) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bid-controls:has([data-action="aid-open"]:not([hidden])):has([data-action="start"]:not([hidden])) > :is([data-action="start"], [data-action="aid-open"]) {
+  grid-column: auto;
+}
+.career-badges { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 620px) {
+  .career-badges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.under-pressure .countdown strong { animation-duration: var(--heartbeat-speed, 650ms); }
+
+.display-case:is(.rarity-rare, .rarity-legend) {
+  border: 1px solid transparent;
+  background: linear-gradient(128deg, transparent 34%, #ffe6b514 34.2% 51%, transparent 51.2%) padding-box,
+    radial-gradient(ellipse at 50% 0%, #513e2d, #221c19 78%) padding-box,
+    linear-gradient(128deg, #8e6038, #ffe39f 29%, #9a6f3b 68%, #ffe7b1) border-box;
+  box-shadow: inset 0 1px #ffefbd4f, 0 3px #1c130e, 0 0 13px #ffbd5540;
+}
+:is(.display-case, .shelf-spot):is(.rarity-rare, .rarity-legend) {
+  transition: transform .23s ease-out, box-shadow .23s ease-out;
+}
+.display-case:is(.rarity-rare, .rarity-legend)::after,
+.shelf-spot:is(.rarity-rare, .rarity-legend)::after {
+  content: ""; position: absolute; inset: 2px; border-radius: 5px; pointer-events: none;
+  background: linear-gradient(116deg, transparent 28%, #e9f9bc09 38%, #ffebae35 47%, #e8ceff12 56%, transparent 68%);
+  background-size: 230% 100%;
+  background-position: right;
+  transition: background-position .5s ease-out;
+}
+.display-case:is(.rarity-rare, .rarity-legend):hover,
+.shelf-spot:is(.rarity-rare, .rarity-legend):is(:hover, :focus-within) {
+  transform: perspective(580px) translateY(-2px) rotateX(3deg) rotateY(-3deg);
+}
+.display-case:is(.rarity-rare, .rarity-legend):hover {
+  box-shadow: inset 0 0 9px #ffefbd44, 0 5px 10px #1c130e, 0 0 18px #ffd38755;
+}
+.display-case:is(.rarity-rare, .rarity-legend):hover::after,
+.shelf-spot:is(.rarity-rare, .rarity-legend):is(:hover, :focus-within)::after { background-position: left; }
+.stock-row:is(.rarity-rare, .rarity-legend) { border-bottom-color: #ad865273; }
+.stock-row:is(.rarity-rare, .rarity-legend):is(:hover, :focus-within) { background: linear-gradient(105deg, #70564249, transparent 66%); }
+@media (max-width: 480px) {
+  .coronation-stats > div { padding: 6px; }
+  .coronation-actions { grid-template-columns: 1fr; }
+  .coronation-actions .button { min-height: 34px; font-size: 13px; }
+  .coronation-seal { width: 43px; height: 43px; font-size: 19px; }
+}
+@media (max-height: 440px) {
+  .coronation { padding: 8px 11px; }
+  .coronation-title { gap: 2px; }
+  .coronation-seal { width: 31px; height: 31px; font-size: 16px; }
+  .coronation-stats { margin-block: 6px; gap: 4px; }
+  .coronation-stats > div { padding-block: 4px; }
+  .coronation-actions .button { min-height: 33px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .display-case:is(.rarity-rare, .rarity-legend):hover,
+  .shelf-spot:is(.rarity-rare, .rarity-legend):is(:hover, :focus-within) { transform: none; }
+}

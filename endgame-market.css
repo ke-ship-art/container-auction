@@ -1,0 +1,85 @@
+.venues { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.venue-active { display: none; }
+.ocean-venue { border-color: #668f9a; }
+.ocean-venue .venue-icon { color: #9cedeb; }
+.ocean-stage .lot-hero img { object-position: 50% 34%; }
+.ocean-stage .lot-scrim { background: linear-gradient(0deg, #120d10f2, #704c3629 70%); }
+.ocean-stage .hero-tag { background: #2b211d; color: #f0d5a4; border-color: #a38362; }
+
+.cards.pallet-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: auto;
+  align-content: start;
+  gap: 8px;
+}
+.pallet {
+  min-width: 0;
+  padding: 6px 6px 11px;
+  border: 1px solid #9d8a63;
+  border-bottom: 4px solid #79623e;
+  border-radius: 7px;
+  background: repeating-linear-gradient(90deg, #695a4238 0 17px, #c3a4751c 17px 18px, #49372448 18px 23px), #392a25;
+}
+.pallet header { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.pallet header strong { color: #ffe1a3; }
+.pallet header span { color: var(--muted); font-size: 12px; }
+.pallet header .button { min-height: 29px; margin-left: auto; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
+.pallet-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.pallet-items .item-card { min-height: 94px; }
+.pallet-items .item-cover, .pallet-items .item-face { gap: 2px; padding: 4px 3px; border-radius: 5px; }
+.pallet-items .item-cover svg { width: 27px; height: 27px; margin-bottom: 1px; }
+.pallet-items :is(.item-cover strong, .item-face strong, .item-grade, .item-estimate, .item-cost, .item-net) { font-size: 12px; }
+.pallet-items .item-icon { display: none; }
+
+.button.consignment-entry { background: #4a334e; color: #f6dcff; border-color: #b688bc; }
+.button.consignment-entry:hover { background: #5d4063; }
+.consignment-dialog {
+  width: min(calc(100vw - 22px), 490px);
+  max-height: calc(100dvh - 22px);
+  overflow: auto;
+  padding: clamp(10px, 3vw, 18px);
+  color: var(--text);
+  border-color: #ac80a5;
+  background: radial-gradient(ellipse at 15% 0%, #503248, #282638 70%);
+}
+.consignment-dialog::backdrop { background: #0d0916cd; }
+.consignment-dialog .section-heading { margin-bottom: 12px; }
+#consignment-form { display: grid; gap: 9px; }
+#consignment-form label { display: grid; gap: 4px; font-size: 13px; }
+#consignment-form :is(input, select) {
+  width: 100%; min-width: 0; padding: 6px 8px; color: #fff1dc; background: #211b2a;
+  border: 1px solid #9b789f; border-radius: 5px; font: inherit;
+}
+.consignment-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.consignment-figures div { padding: 5px 8px; border: 1px solid #755a76; border-radius: 5px; }
+.consignment-figures dt { color: #f3ccec; font-size: 12px; }
+.consignment-figures dd, .consignment-total { color: #ffd39d; font-weight: 750; }
+.consignment-notice, #consignment-form p { color: #eed5e7; font-size: 13px; }
+.consignment-state { display: grid; gap: 7px; }
+.consignment-state header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.consignment-state header h3 { color: #ffdda7; }
+.consignment-state header p { font-size: 13px; color: #e9c9e3; }
+.consignment-state time { padding: 3px 6px; border: 1px solid #ac80a5; border-radius: 5px; }
+.consignment-state.seized .consignment-total { color: #ffb29b; }
+.consignment-bids { display: grid; gap: 3px; list-style: none; padding: 0; }
+.consignment-bids li { display: flex; justify-content: space-between; gap: 6px; padding: 3px 6px; border-bottom: 1px solid #7d5a76; font-size: 13px; }
+
+@media (max-width: 1060px) { .venues .venue-lock { display: none; } .venues .venue { gap: 6px; padding-inline: 6px; } }
+@media (max-width: 600px) {
+  .venues { gap: 4px; }
+  .venues .venue-icon { display: none; }
+  .venues .venue { padding: 4px 3px; }
+  .venue-copy strong { font-size: 11px; }
+  .venue-copy small { font-size: 10px; line-height: 1.15; }
+}
+@media (max-width: 460px) {
+  .result-actions:has([data-action="consign"]) .button { min-width: 0; white-space: normal; }
+  .pallet-items .item-card { min-height: 84px; }
+  .pallet-items :is(.item-face strong, .item-grade, .item-estimate, .item-cost, .item-net) { font-size: 10px; }
+  .pallet header span { display: none; }
+  .pallet header strong, .pallet header .button { font-size: 11px; }
+}
+@media (max-height: 455px) and (min-width: 620px) {
+  .pallet-items { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pallet-items .item-card { min-height: 89px; }
+}

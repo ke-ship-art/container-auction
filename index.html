@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#091016">
+  <meta name="description" content="带着一千元进场，和三位买家争夺无人知晓底价的仓储盲盒。">
+  <title>集装箱盲盒拍卖行</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="show.css">
+  <link rel="stylesheet" href="pawn-shop.css">
+  <link rel="stylesheet" href="workshop.css">
+  <link rel="stylesheet" href="pro-tools.css">
+  <link rel="stylesheet" href="museum.css">
+  <link rel="stylesheet" href="empire.css">
+  <link rel="stylesheet" href="pawn-loans.css">
+  <link rel="stylesheet" href="pawn-study.css">
+  <link rel="stylesheet" href="endgame-market.css">
+  <link rel="stylesheet" href="hall-ceremonies.css">
+  <link rel="stylesheet" href="auction-catalog.css">
+  <script defer src="market-seasons.js"></script>
+  <script defer src="marine-cargo.js"></script>
+  <script defer src="auction.js"></script>
+  <script defer src="auction-catalog.js"></script>
+  <script defer src="pawn-loans.js"></script>
+  <script defer src="empire.js"></script>
+  <script defer src="black-consignment.js"></script>
+  <script defer src="pawn-shop.js"></script>
+  <script defer src="workshop.js"></script>
+  <script defer src="pro-tools.js"></script>
+  <script defer src="museum.js"></script>
+  <script defer src="save-game.js"></script>
+  <script defer src="collectible-art.js"></script>
+  <script defer src="effects.js"></script>
+  <script defer src="auction-stage-view.js"></script>
+  <script defer src="workshop-surface.js"></script>
+  <script defer src="pawn-view.js"></script>
+  <script defer src="empire-view.js"></script>
+  <script defer src="consignment-view.js"></script>
+  <script defer src="museum-showcase-view.js"></script>
+  <script defer src="auction-catalog-view.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" data-icon="box"></span>
+        <div><strong>集装箱盲盒拍卖行</strong><small>典当行倒爷模拟器</small></div>
+      </div>
+      <nav class="nav" aria-label="游戏面板">
+        <button data-view="auction" aria-current="page"><span data-icon="gavel"></span>拍卖现场</button>
+        <button data-view="shop"><span data-icon="store"></span>典当行</button>
+        <button data-view="ledger"><span data-icon="receipt"></span>资金账本</button>
+        <button data-view="museum"><span data-icon="estate"></span>珍宝馆</button>
+        <button data-view="ranking"><span data-icon="trophy"></span>本地排行</button>
+      </nav>
+      <div class="header-right">
+        <div class="wallet"><span data-icon="wallet"></span><div><small>手头本金</small><strong id="balance">¥1,000</strong></div></div>
+        <button class="icon-button" id="sound-toggle" aria-label="游戏音效" aria-pressed="true" title="关闭音效"><span data-icon="sound"></span></button>
+        <button class="icon-button" id="help-button" aria-label="玩法说明" title="玩法说明"><span data-icon="help"></span></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="auction-view" aria-labelledby="auction-title">
+      <div class="page-heading">
+        <h1 id="auction-title">拍卖现场</h1>
+        <div class="round-indicator"><span data-icon="layers"></span><span id="round-indicator">第 1 轮</span></div>
+      </div>
+
+      <div class="catalog-toolbar">
+        <div class="market-stamp" id="market-stamp"><strong id="market-season"></strong><small id="market-term"></small></div>
+        <button class="button secondary" id="open-auction-catalog" type="button" aria-haspopup="dialog"><span data-icon="book"></span>今日拍卖图录</button>
+      </div>
+
+      <div class="venues" id="venues" aria-label="选择拍卖场地"></div>
+
+      <aside class="first-lot-guide" id="first-lot-guide" aria-label="首箱引导" hidden>
+        <b id="guide-step"></b><span id="guide-note" aria-live="polite"></span>
+        <button class="button primary" data-action="shop" id="guide-shop" hidden>去上架</button>
+        <button class="button quiet" data-action="guide-skip">跳过</button>
+      </aside>
+      <div class="auction-grid" id="auction-grid">
+        <div class="workbench">
+          <section class="panel lot-panel" id="lot-panel" aria-label="本轮拍品">
+            <div class="lot-hero" id="lot-hero">
+              <img id="lot-image" src="assets/garage.webp" alt="" width="1536" height="488" fetchpriority="high">
+              <div class="lot-scrim"></div>
+              <canvas id="lot-lighting" class="lot-lighting" aria-hidden="true"></canvas>
+              <span class="stage-frame" aria-hidden="true"></span>
+              <div class="flashlight" id="flashlight" hidden>
+                <span class="flashlight-shade" aria-hidden="true"></span>
+                <span class="flashlight-label">门缝手电 <small>扫过或点按光点</small></span>
+                <button class="flash-hotspot" type="button" data-hotspot="0" aria-label="照看仓门" aria-describedby="flash-clue"></button>
+                <button class="flash-hotspot" type="button" data-hotspot="1" aria-label="照看门缝" aria-describedby="flash-clue"></button>
+                <span class="flash-clue" id="flash-clue" role="status" hidden></span>
+              </div>
+              <div class="stage-survey" id="stage-survey" hidden>
+                <div class="survey-graphics" aria-hidden="true"></div>
+                <div class="survey-projection" id="survey-projection"></div>
+                <button type="button" class="survey-close" aria-label="收起仪器投影">×</button>
+              </div>
+              <span class="hero-tag"><span data-icon="tag"></span><span id="lot-id">拍品 001</span></span>
+              <div class="hero-caption"><h2 id="lot-title">老城区 · 自助仓库</h2><p id="lot-description">逾期仓储单元</p></div>
+            </div>
+            <div class="clues">
+              <h3><span data-icon="eye"></span>现场线索</h3>
+              <dl>
+                <div><dt>仓门成色</dt><dd id="lot-condition"></dd></div>
+                <div><dt id="lot-clue-label">门缝所见</dt><dd id="lot-clue"></dd></div>
+                <div><dt>起拍价</dt><dd class="money" id="lot-start"></dd></div>
+              </dl>
+            </div>
+            <div class="auction-tools" aria-label="拍卖工具装备栏">
+              <div class="scan-controls" id="scan-controls">
+                <h3>勘验工具</h3>
+                <button class="button secondary" data-action="scope"><span data-icon="eye"></span>窥镜 <small></small></button>
+                <button class="button secondary" data-action="detector"><span data-icon="radio"></span>探测仪 <small></small></button>
+                <button class="button secondary" data-action="manifest" hidden><span data-icon="receipt"></span>报关清单 <small></small></button>
+                <button class="button secondary" data-action="thermal" hidden><span data-icon="radio"></span>红外测温 <small></small></button>
+                <button class="button consignment-entry" data-action="consign" hidden><span data-icon="gavel"></span>黑市寄售</button>
+                <button class="button quiet" data-action="tools">工具柜</button>
+              </div>
+              <div id="scan-report" class="scan-report" role="status" hidden></div>
+            </div>
+          </section>
+
+          <section class="panel result" id="result" hidden aria-labelledby="result-title">
+            <div class="section-heading">
+              <h2 id="result-title" tabindex="-1"></h2>
+              <span class="status" id="result-tag"></span>
+            </div>
+            <p class="muted" id="result-note"></p>
+            <div class="seal-gate" id="seal-gate" hidden>
+              <div class="seal-bay" aria-hidden="true"></div>
+              <div class="seal-curtain" aria-hidden="true">
+                <div class="seal-hardware"><i></i><i></i><span data-icon="lock"></span></div>
+              </div>
+              <div class="seal-caption"><span id="seal-tag"></span><strong id="seal-title"></strong></div>
+              <div class="seal-sparks" aria-hidden="true"></div>
+              <div class="seal-header" aria-hidden="true"></div>
+              <div class="seal-threshold" aria-hidden="true"></div>
+            </div>
+            <div class="cards" id="cards"></div>
+            <div class="settlement" id="settlement" hidden></div>
+            <div class="result-actions" id="result-actions"></div>
+          </section>
+        </div>
+
+        <section class="panel bid-panel" aria-labelledby="bid-heading">
+          <div class="bid-top" id="bid-top">
+            <div class="section-heading">
+              <h2 id="bid-heading"><span data-icon="gavel"></span>现场竞价</h2>
+              <span class="status" id="status"></span>
+              <button class="activity-toggle" id="activity-toggle" aria-controls="activity" aria-expanded="false">叫价动态</button>
+            </div>
+            <div class="bid-readout">
+              <div><small id="price-label">起拍价</small><strong class="price money" id="price"></strong><span id="leader" class="leader" aria-live="polite"></span></div>
+              <div class="countdown"><small><span data-icon="clock"></span>剩余时间</small><strong class="money" id="clock">00:24</strong>
+                <span id="auctioneer-call" class="auctioneer-call" aria-live="polite" hidden></span>
+                <span id="bid-extension" class="bid-extension" role="status" hidden></span>
+              </div>
+            </div>
+            <div class="timer-track"><div id="timer-fill"></div></div>
+            <div class="buyers" id="buyers" aria-label="在场买家"></div>
+            <div class="bid-controls" id="bid-controls">
+              <button class="button primary" data-action="start"><span data-icon="play"></span>开始竞拍</button>
+              <button class="button primary" data-action="aid-open" hidden>申请商会援助</button>
+              <button class="button secondary" data-action="call" hidden>跟注 <b></b></button>
+              <button class="button primary" data-action="raise" hidden>加价 <b></b></button>
+              <button class="button quiet" data-action="fold" hidden>弃牌</button>
+              <button class="button tactic-button" data-action="tactic" hidden><span>霸气加价</span> <b></b></button>
+              <button class="button secondary" data-action="skip" hidden>快进到结果</button>
+            </div>
+            <div class="control-note" id="control-note" aria-live="polite"></div>
+          </div>
+          <div class="activity" id="activity">
+            <div class="feed">
+              <div class="feed-heading">
+                <h3>叫价动态</h3>
+                <div class="feed-pages" id="feed-pages" role="group" aria-label="叫价历史分页" hidden>
+                  <button type="button" data-feed-page="-1" aria-label="较新一页" aria-controls="bid-log">‹</button>
+                  <span id="feed-page" aria-live="polite"></span>
+                  <button type="button" data-feed-page="1" aria-label="较早一页" aria-controls="bid-log">›</button>
+                </div>
+              </div>
+              <ol id="bid-log" role="log" tabindex="0" aria-label="叫价动态"></ol>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="shop-view" hidden aria-labelledby="shop-title">
+      <div class="page-heading shop-heading">
+        <h1 id="shop-title">我的典当行</h1>
+        <div class="shop-stats" id="shop-stats"></div>
+      </div>
+      <div class="shop-tools">
+        <div class="shop-tabs" aria-label="典当行区域">
+          <button data-shop-tab="shelves" aria-controls="shop-front" aria-pressed="true"><span data-icon="store"></span>前店柜台</button>
+          <button data-shop-tab="workshop" aria-controls="workshop-panel" aria-pressed="false"><span data-icon="tool"></span>后院工坊</button>
+          <button data-shop-tab="vault" aria-controls="shop-room" aria-pressed="false"><span data-icon="lock"></span>掌柜密室</button>
+        </div>
+        <p id="shop-notice" class="shop-notice" role="status"></p>
+      </div>
+      <div class="shop-emergency panel" id="shop-emergency" hidden>
+        <span id="shop-emergency-note"></span>
+        <button class="button primary" data-shop="bank">一键典当变现</button>
+        <button class="button primary" data-view="museum" hidden>去珍宝馆</button>
+        <button class="button primary" data-action="aid-open" hidden>申请商会援助</button>
+      </div>
+      <div class="shop-grid" id="shop-grid" data-pane="shelves">
+        <div class="shop-front" id="shop-front">
+        <section class="panel shop-shelves" aria-labelledby="shelves-title">
+          <div class="shop-panel-heading shelf-heading">
+            <div class="shelf-heading-copy">
+              <h2 id="shelves-title"><span data-icon="store"></span>销售展位</h2>
+              <span id="shelf-gate" class="muted"></span>
+            </div>
+            <div id="shelf-pagination" class="shelf-pagination" role="group" aria-label="展位分组" hidden>
+              <button type="button" data-shelf-page="-1" aria-label="上一组展位" aria-controls="shelf-list">‹</button>
+              <span id="shelf-range" class="money" aria-live="polite"></span>
+              <button type="button" data-shelf-page="1" aria-label="下一组展位" aria-controls="shelf-list">›</button>
+            </div>
+          </div>
+          <div class="shelf-list" id="shelf-list"></div>
+        </section>
+        <section class="panel shop-stock" aria-labelledby="stock-title">
+          <div class="shop-panel-heading">
+            <h2 id="stock-title"><span data-icon="box"></span>仓库库存</h2>
+            <span class="status" id="stock-count"></span>
+          </div>
+          <div class="stock-list" id="stock-list" tabindex="0" aria-label="仓库库存"></div>
+        </section>
+        <section class="panel shop-counter" aria-labelledby="counter-title">
+          <div class="shop-panel-heading">
+            <h2 id="counter-title"><span data-icon="people"></span>典当行柜台</h2>
+            <span id="shop-clock" class="shop-clock money" title="距离下一位零售买家的时间"></span>
+          </div>
+          <div class="counter-arrivals" aria-label="柜台来访">
+            <button type="button" data-shop="open-retail" aria-controls="retail-counter" aria-pressed="true" id="retail-arrival"></button>
+            <button type="button" data-shop="open-borrowers" aria-controls="pledge-counter" aria-pressed="false" id="borrower-arrival"></button>
+          </div>
+          <div class="counter-desk">
+            <div id="retail-counter" class="shop-visitors">
+              <div id="shop-quote" class="shop-quote"></div>
+              <details><summary>零售来访记录</summary><ol id="shop-history" class="shop-history" aria-label="来访记录"></ol></details>
+            </div>
+            <div id="pledge-counter" class="shop-borrowers" hidden>
+              <span id="shop-reputation" class="shop-reputation" title="信誉受损期间，借款申请更新间隔加倍" hidden></span>
+              <div id="borrower-quote" class="shop-quote"></div>
+              <details><summary>放款来访记录</summary><ol id="borrower-history" class="shop-history" aria-label="放款来访记录"></ol></details>
+            </div>
+          </div>
+        </section>
+        </div>
+        <section class="panel workshop-panel" id="workshop-panel" aria-labelledby="workshop-title">
+          <div class="shop-panel-heading">
+            <h2 id="workshop-title"><span data-icon="tool"></span>古董修复工坊</h2>
+            <span class="status" id="workshop-status">待选物品</span>
+          </div>
+          <div class="workshop-layout">
+            <div class="workshop-queue" id="workshop-queue" aria-label="可修复的仓库物品"></div>
+            <div class="workshop-bench" id="workshop-bench"></div>
+          </div>
+        </section>
+        <div class="shop-room panel" id="shop-room" hidden>
+          <div class="room-cabinets" aria-label="密室藏柜">
+            <button class="button secondary" data-shop="open-vault" aria-controls="vault-panel" aria-pressed="true"><span data-icon="lock"></span>保险库</button>
+            <button class="button secondary" data-shop="toggle-tools" aria-controls="tools-panel" aria-pressed="false"><span data-icon="box"></span>倒爷工具箱</button>
+            <button class="button secondary handbook-toggle" data-shop="handbook" aria-haspopup="dialog"><span data-icon="book"></span>鉴宝通书</button>
+          </div>
+        <section class="room-panel tools-panel" id="tools-panel" aria-labelledby="tools-title" hidden>
+          <div class="shop-panel-heading">
+            <h2 id="tools-title"><span data-icon="box"></span>倒爷工具箱</h2>
+            <span id="tools-funds" class="status"></span>
+          </div>
+          <div class="cabinet-grid" id="cabinet-grid"></div>
+        </section>
+        <section class="room-panel vault-panel" id="vault-panel" aria-labelledby="vault-title">
+          <div class="shop-panel-heading">
+            <h2 id="vault-title"><span data-icon="lock"></span>质押保险库</h2>
+            <span id="vault-worth" class="status"></span>
+          </div>
+          <div class="vault-body" id="vault-body"></div>
+        </section>
+        </div>
+      </div>
+    </section>
+
+    <section id="ledger-view" hidden aria-labelledby="ledger-title">
+      <div class="page-heading">
+        <div><h1 id="ledger-title">资金账本</h1><p>查看拍品扣款、卖出回款与实际盈亏。</p></div>
+      </div>
+      <div class="metrics" id="ledger-metrics"></div>
+      <p class="aid-ledger" id="aid-ledger" hidden></p>
+      <div class="panel table-panel">
+        <div class="section-heading"><h2><span data-icon="receipt"></span>资金流水</h2></div>
+        <div id="transactions"></div>
+      </div>
+    </section>
+
+    <section id="museum-view" hidden aria-labelledby="museum-title">
+      <div class="page-heading">
+        <div><h1 id="museum-title">私人珍宝馆</h1><p>馆藏每轮结算产生门票分红与赞助。</p></div>
+        <button class="button secondary" data-action="shop">查看仓库</button>
+      </div>
+      <div class="museum-stats metrics" id="museum-stats"></div>
+      <div class="museum-footer">
+        <span id="museum-income"></span>
+        <button class="button primary" data-action="museum-day" hidden>开馆至明天</button>
+      </div>
+      <section class="panel crown-hall" aria-labelledby="crown-title">
+        <header class="shop-panel-heading"><h2 id="crown-title"><span data-icon="trophy"></span>镇馆之宝</h2>
+          <button class="button secondary" id="crown-edit" type="button" aria-haspopup="dialog">挑选展品</button></header>
+        <div id="crown-exhibit"></div>
+      </section>
+      <section class="panel museum-hall" aria-labelledby="museum-hall-title">
+        <div class="shop-panel-heading"><h2 id="museum-hall-title"><span data-icon="estate"></span>玻璃展厅</h2><span class="status" id="museum-count"></span></div>
+        <div class="museum-collection" id="museum-collection"></div>
+      </section>
+    </section>
+
+    <section id="ranking-view" hidden aria-labelledby="ranking-title">
+      <div class="page-heading">
+        <div><h1 id="ranking-title">本地排行</h1><p>按每局达到的最高本金排序，保留前 10 局。</p></div>
+      </div>
+      <div class="career-badges" id="career-badges" aria-label="生涯奖章"></div>
+      <div class="panel table-panel">
+        <div class="section-heading"><h2><span data-icon="trophy"></span>倒爷榜</h2><span class="status" id="record-status">本机记录</span></div>
+        <div id="rankings"></div>
+      </div>
+    </section>
+  </main>
+  <p class="save-warning" id="save-warning" role="status" hidden></p>
+
+  <div class="cinematic" aria-hidden="true">
+    <div class="seizure-scene" id="seizure-scene" hidden>
+      <div><strong>海关查封</strong><p id="seizure-detail"></p></div>
+    </div>
+    <div class="sale-scene" id="sale-scene" hidden>
+      <div class="impact-ring"></div>
+      <img class="gavel-prop" src="assets/gavel.webp" alt="">
+      <div class="sold-stamp"><strong id="sale-title"></strong><span id="sale-detail"></span></div>
+    </div>
+    <div class="legend-scene" id="legend-scene" hidden>
+      <div class="legend-rays"></div>
+      <div class="legend-ring"></div>
+      <div class="legend-content">
+        <span class="legend-tier" id="legend-tier"></span>
+        <div class="legend-art" id="legend-art"></div>
+        <strong id="legend-name"></strong>
+        <span class="legend-market money" id="legend-value"></span>
+      </div>
+    </div>
+    <canvas id="party-particles"></canvas>
+  </div>
+
+  <dialog id="finale-dialog" class="empire-finale" aria-labelledby="finale-title">
+    <canvas id="finale-canvas" aria-hidden="true"></canvas>
+    <div class="coronation" tabindex="-1">
+      <header class="coronation-title">
+        <span class="coronation-seal" data-icon="trophy"></span>
+        <p id="finale-titles"></p>
+        <h2 id="finale-title">倒爷传奇 · 商业帝国加冕</h2>
+        <p>本局殿堂战绩</p>
+      </header>
+      <dl class="coronation-stats">
+        <div><dt>拍下集装箱</dt><dd class="money" id="finale-wins"></dd></div>
+        <div><dt>击败同场对手</dt><dd class="money" id="finale-rivals"></dd><small id="finale-rival-detail"></small></div>
+        <div><dt>珍宝馆累计分红与赞助</dt><dd class="money" id="finale-income"></dd></div>
+        <div><dt>最大单笔暴利</dt><dd id="finale-best-name"></dd><b class="money" id="finale-best-profit"></b><small id="finale-best-detail"></small></div>
+      </dl>
+      <div class="coronation-actions">
+        <button class="button primary" data-action="endless" autofocus>继承资产继续无尽巡回</button>
+        <button class="button secondary" data-action="new-cycle">封刀归隐开启新周目</button>
+      </div>
+      <p class="coronation-note">新周目从 ¥1,000 起步，生涯奖章与历史排行保留。</p>
+      <button class="button quiet coronation-replay" data-action="finale-replay"><span data-icon="sound"></span>重播庆典</button>
+    </div>
+  </dialog>
+
+  <dialog id="aid-dialog" class="panel shop-dialog" aria-labelledby="aid-title">
+    <div class="shop-panel-heading">
+      <h2 id="aid-title">港口商会紧急破产保护援助</h2>
+      <form method="dialog"><button class="icon-button" aria-label="稍后申请商会援助"><span data-icon="close"></span></button></form>
+    </div>
+    <p id="aid-balance"></p>
+    <p class="muted">同一拍品的物品全部卖出或入馆后，商会收取该批实际净利润的 15% 偿还本金，亏损批次免还，还清即解除。</p>
+    <button class="button primary" type="button" data-action="aid-accept">接受 ¥800 扶持</button>
+  </dialog>
+
+  <dialog id="museum-dialog" class="panel shop-dialog" aria-labelledby="museum-dialog-title">
+    <div class="shop-panel-heading">
+      <h2 id="museum-dialog-title">永久入馆珍藏</h2>
+      <form method="dialog"><button class="icon-button" aria-label="取消入馆"><span data-icon="close"></span></button></form>
+    </div>
+    <p id="museum-preview"></p>
+    <button class="button primary" type="button" data-shop="collect-confirm">确认永久入馆</button>
+  </dialog>
+
+  <dialog id="listing-dialog" class="panel shop-dialog" aria-labelledby="listing-title">
+    <div class="shop-panel-heading">
+      <h2 id="listing-title">设置挂牌价</h2>
+      <form method="dialog"><button class="icon-button" aria-label="关闭挂牌"><span data-icon="close"></span></button></form>
+    </div>
+    <p id="listing-item" class="listing-item"></p>
+    <form id="listing-form">
+      <label for="listing-price">挂牌价（元）</label>
+      <input id="listing-price" type="number" inputmode="numeric" min="1" max="1000000000" step="1" required>
+      <div class="price-presets">
+        <button class="button secondary" type="button" data-price-factor="70">折价 30%</button>
+        <button class="button secondary" type="button" data-price-factor="100" data-price-base="cost">成本价</button>
+        <button class="button secondary" type="button" data-price-factor="100">参考价</button>
+        <button class="button secondary" type="button" data-price-factor="130">溢价 30%</button>
+        <button class="button secondary" type="button" data-price-factor="170" id="collector-preset" hidden>收藏价 +70%</button>
+      </div>
+      <p class="muted">顾客会按预算出价，最高到挂牌价。每笔交易由你确认。</p>
+      <p id="listing-error" class="negative" role="status"></p>
+      <button class="button primary" type="submit">保存挂牌</button>
+    </form>
+  </dialog>
+
+  <dialog id="bank-dialog" class="panel shop-dialog" aria-labelledby="bank-title">
+    <div class="shop-panel-heading">
+      <h2 id="bank-title">银行急售</h2>
+      <form method="dialog"><button class="icon-button" aria-label="关闭急售"><span data-icon="close"></span></button></form>
+    </div>
+    <p id="bank-preview"></p>
+    <button class="button primary" type="button" data-shop="bank-confirm">确认整批急售</button>
+  </dialog>
+
+  <dialog id="handbook-dialog" class="pawn-study handbook-dialog" aria-labelledby="handbook-title">
+    <header class="study-heading">
+      <h2 id="handbook-title">倒爷鉴宝通书</h2>
+      <form method="dialog"><button class="icon-button" aria-label="合上通书" autofocus><span data-icon="close"></span></button></form>
+    </header>
+    <div class="handbook-spread">
+      <nav id="handbook-chapters" aria-label="通书目录"></nav>
+      <article id="handbook-page" class="handbook-page" aria-live="polite"></article>
+    </div>
+    <div class="handbook-turn">
+      <button type="button" class="button secondary" data-shop="handbook-turn" data-id="-1">‹ 上一页</button>
+      <span id="handbook-page-number" aria-live="polite"></span>
+      <button type="button" class="button secondary" data-shop="handbook-turn" data-id="1">下一页 ›</button>
+    </div>
+  </dialog>
+
+  <dialog id="ticket-dialog" class="pawn-study ticket-dialog" aria-labelledby="ticket-dialog-title">
+    <header class="study-heading">
+      <h2 id="ticket-dialog-title">检视当票</h2>
+      <form method="dialog"><button class="icon-button" aria-label="放回当票" autofocus><span data-icon="close"></span></button></form>
+    </header>
+    <div id="ticket-detail" class="ticket-detail"></div>
+  </dialog>
+
+  <dialog id="consignment-dialog" class="panel consignment-dialog" aria-labelledby="consignment-title">
+    <div class="section-heading"><h2 id="consignment-title">黑市寄售</h2><form method="dialog"><button class="icon-button" aria-label="关闭黑市寄售"><span data-icon="close"></span></button></form></div>
+    <div id="consignment-body"></div>
+  </dialog>
+
+  <dialog id="crown-dialog" class="panel shop-dialog crown-dialog" aria-labelledby="crown-dialog-title">
+    <div class="section-heading"><h2 id="crown-dialog-title">镇馆之宝</h2><form method="dialog"><button class="icon-button" aria-label="关闭镇馆设置"><span data-icon="close"></span></button></form></div>
+    <form id="crown-form">
+      <label>展品<select id="crown-item" name="item" required></select></label>
+      <label>掌柜题词<input id="crown-motto" name="motto" type="text" maxlength="60" autocomplete="off"></label>
+      <button class="button primary" type="submit">确认陈列</button>
+    </form>
+  </dialog>
+
+  <dialog id="raid-dialog" class="raid-dialog" aria-labelledby="raid-title" aria-describedby="raid-detail">
+    <div class="raid-paper">
+      <span class="raid-fracture" aria-hidden="true"></span>
+      <p class="raid-document-type">黑市封缴公文</p>
+      <h2 id="raid-title">⚠️ 地下黑市暗哨突击缉查！</h2>
+      <p id="raid-detail"></p>
+      <ul id="raid-goods" aria-label="没收货物"></ul>
+      <footer><form method="dialog"><button class="button primary" autofocus>收下公文</button></form>
+        <strong class="raid-seal">查封没收</strong></footer>
+    </div>
+  </dialog>
+
+  <dialog id="auction-catalog-dialog" class="pawn-study auction-catalog-dialog" aria-labelledby="auction-catalog-title">
+    <header class="study-heading"><h2 id="auction-catalog-title">今日拍卖图录</h2>
+      <form method="dialog"><button class="icon-button" aria-label="合上拍卖图录"><span data-icon="close"></span></button></form></header>
+    <p id="catalog-market" class="catalog-market"></p>
+    <div class="catalog-spread">
+      <nav id="catalog-index" aria-label="本会期货柜档案"></nav>
+      <article id="catalog-page" class="catalog-page" aria-live="polite"></article>
+    </div>
+  </dialog>
+
+  <dialog id="help-dialog" class="panel help-dialog" aria-labelledby="help-title">
+    <div class="section-heading"><h2 id="help-title">玩法说明</h2><form method="dialog"><button class="icon-button" aria-label="关闭玩法说明"><span data-icon="close"></span></button></form></div>
+    <ol>
+      <li>根据成色和门缝线索估价，点击「开始竞拍」。跟注报最低有效价，加价多报一个竞价阶梯。沈老板偏稳健，方小刀常抬价，许伯喜欢压秒出手。</li>
+      <li>倒计时归零时，最高出价者付款拿货。最后 5 秒的有效出价会把时间补到 5 秒，全场最多延长 12 秒。</li>
+      <li>落后时可以弃牌。拍下后点击卡片鉴定，物品逐件入仓，成本均摊自成交价。</li>
+      <li>到典当行给物品定价挂牌。顾客出价后可成交或等待，卖出才回款。</li>
+      <li>卖货请到「零售买家」。抵押申请在「抵押放款」单独处理，随拍卖轮次更新。放款后可在保险库查看当票，完成 3 轮拍卖后结算。</li>
+      <li>典当行的修复工坊可清洗污损品和修复磨损品。修复费计入商品成本，重度污损的废旧或普通物品有 15% 概率鉴出稀有或传世品。</li>
+      <li>在工具柜购买装备可获 3 次耗材。开拍前用窥镜和探测仪，竞价中用震慑牌。更换场地会清除原拍品的勘验结果，本轮次数照常计入。放大镜可查看本次报价上限。</li>
+      <li>手头现金加库存与馆藏的历史最高合计达到 ¥2,400 和 ¥9,000 时，展位从 4 个增至 6 个和 8 个。</li>
+      <li>历史最高现金达到 ¥2,400 和 ¥9,000 时解锁码头和庄园。现金低于 ¥100 时可按库存参考总价的七折急售。</li>
+      <li>现金低于 ¥180 且仓库和珍宝馆都没有可用于周转的藏品时，可申请 ¥800 商会紧急援助。</li>
+      <li>稀有或传世藏品可永久入馆。每轮结算发放馆藏总值的 4% 和每点声望 ¥12。</li>
+      <li>现金与馆藏合计达到 ¥15,000 时解锁黑市。每次开拍收取 ¥1,500 门票。鉴出违禁品时，该物品被没收，并罚成交价的 30%。</li>
+      <li>空格开拍或跟注，F 弃牌。1 拍卖大厅，2 典当行，3 修复工坊，4 珍宝馆，5 资金账本。</li>
+    </ol>
+    <p class="muted">本局、馆藏、顾客报价和排行榜保存在当前浏览器，刷新后可继续。</p>
+    <form method="dialog"><button class="button primary">回到拍卖</button></form>
+  </dialog>
+</body>
+</html>

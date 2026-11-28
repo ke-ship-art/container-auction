@@ -1,6 +1,6 @@
 'use strict';
 
-const PawnShop = ((economy, empire, loans, seasons) => {
+const PawnShop = ((economy, empire, loans, seasons, museum) => {
   const INTERVAL = 8000;
   const MAX_PRICE = 1_000_000_000;
   const BANK_PERCENT = 70;
@@ -9,9 +9,29 @@ const PawnShop = ((economy, empire, loans, seasons) => {
     { name: '古董收藏家', mark: '藏', key: 'collector', maxPatience: 3, preference: '拒收污损藏品，完美或极品藏品预算 150%–180%', grades: ['rare', 'legend'], range: [120, 150] },
     { name: '收废品大爷', mark: '收', key: 'recycler', maxPatience: 3, preference: '把已挂牌的废旧物品整批收走', grades: ['scrap'], range: [65, 93] },
   ];
+  const themes = [
+    { name: '经典光学套组', parts: [/胶片|照相机/, /胆机/, /版画|签章油画|签名油画/] },
+    { name: '名车整备套组', parts: [/轮毂/, /悬架/, /碳纤维/, /仪表/] },
+    { name: '金玉呈祥套组', parts: [/金(?:条|镯|饰|坠)|足金|镶金|黄金/, /翡翠|玉牌|玉石/] },
+  ];
+
+  function themedSet(listed) {
+    const stock = listed.filter((item) => !item.condition.damaged && item.grade.key !== 'scrap');
+    for (const theme of themes) {
+      const items = [];
+      for (const pattern of theme.parts) {
+        const item = stock.find((item) => !items.includes(item) && pattern.test(item.name));
+        if (!item) break;
+        items.push(item);
+      }
+      if (items.length === theme.parts.length) return { name: theme.name, items };
+    }
+    return null;
+  }
 
   const retailStates = ['open', 'browsing', 'accepted', 'declined', 'changed', 'walked'];
-  const borrowerStates = ['open', 'declined', 'pawned', 'exposed', 'insulted', 'salvaged', 'salvage-refused', 'walked'];
+  const borrowerStates = ['open', 'declined', 'pawned', 'exposed', 'insulted', 'salvaged', 'salvage-refused', 'walked',
+    'proved', 'uncorroborated', 'bought'];
   const held = (offer) => offer?.state === 'open' && Boolean(offer.inspected || ['agreed', 'bargaining'].includes(offer.counter));
   const isPaused = (shop) => held(shop.offer);
 
@@ -88,27 +108,31 @@ const PawnShop = ((economy, empire, loans, seasons) => {
     if (isPaused(shop)) return null;
     const market = seasons.at(run);
     const listed = run.inventory.filter((item) => !item.forged && item.listing && item.id !== run.repair?.itemId);
+    const bundle = themedSet(listed);
     const matching = customers.map((customer) => listed.filter((item) => customer.grades.includes(item.grade.key)
       && (customer.key !== 'collector' || !item.condition.damaged)));
     let next = (shop.customerIndex + 1) % customers.length;
-    if (matching.some((items) => items.length)) {
-      while (!matching[next].length) next = (next + 1) % customers.length;
+    const available = (index) => matching[index].length || (bundle && customers[index].key === 'collector');
+    if (customers.some((_, index) => available(index))) {
+      while (!available(next)) next = (next + 1) % customers.length;
     }
     const customer = customers[next];
     const eligible = matching[next];
-    const batch = customer.key === 'recycler' || !eligible.length ? eligible : [eligible[Math.floor(rng() * eligible.length)]];
+    const set = customer.key === 'collector' ? bundle : null;
+    const batch = set ? set.items : customer.key === 'recycler' || !eligible.length ? eligible : [eligible[Math.floor(rng() * eligible.length)]];
     const lines = batch.map((item) => {
       const premium = customer.key === 'collector' && ['perfect', 'pristine'].includes(item.condition.key);
       const [min, max] = premium ? [150, 180] : customer.range;
       const percent = min + Math.floor(rng() * (max - min + 1));
       const bonus = seasons.isCultural(item) ? market.cultureBudget ?? 1 : 1;
-      const budget = Math.max(1, Math.round(item.value * percent * bonus / 100));
+      const budget = Math.max(1, Math.round(item.value * percent * bonus * museum.demand(run, item) * (set ? 1.30 : 1) / 100));
       const ask = item.listing.price;
       const openingBudget = ask > item.value ? Math.max(1, Math.floor(budget * .96)) : budget;
-      return { id: item.id, name: item.name, ask, budget, amount: Math.min(ask, openingBudget) };
+      return { id: item.id, name: item.name, ask, budget, amount: Math.min(set ? Math.round(ask * 1.25) : ask, openingBudget) };
     });
     const offer = { id: ++shop.visitId, customer, lines, amount: lines.reduce((sum, line) => sum + line.amount, 0),
       maxPatience: customer.maxPatience, patience: customer.maxPatience, expiresAt: now + INTERVAL, state: lines.length ? 'open' : 'browsing' };
+    if (set) offer.bundle = set.name;
     shop.customerIndex = next;
     shop.nextAt = offer.expiresAt;
     shop.offer = offer;
@@ -185,7 +209,7 @@ const PawnShop = ((economy, empire, loans, seasons) => {
     return offer?.kind === 'pledge' ? null : offer;
   }
 
-  function actOnPledge(run, shop, id, action, reserved = 0) {
+  function actOnPledge(run, shop, id, action, reserved = 0, detail) {
     const desk = shop.borrowers;
     const offer = desk.offer;
     if (!offer || offer.id !== id || offer.state !== 'open') return false;
@@ -200,6 +224,13 @@ const PawnShop = ((economy, empire, loans, seasons) => {
     }
     if (action === 'issue' && loans.issue(run, offer, reserved)) state = 'pawned';
     if (action === 'expose') state = loans.accuse(run, offer);
+    if (action === 'cite') state = loans.cite(run, offer, detail);
+    if (action === 'buyout') state = loans.buyout(run, offer, reserved);
+    if (action === 'scan') {
+      const result = loans.scan(offer, detail?.x, detail?.grazing);
+      if (!result || !result.walked) return Boolean(result);
+      state = 'walked';
+    }
     if (action === 'salvage') state = loans.buyScrap(run, offer, reserved);
     if (action === 'decline') state = 'declined';
     if (!state) return false;
@@ -219,7 +250,7 @@ const PawnShop = ((economy, empire, loans, seasons) => {
     if (offer.counter === 'agreed') offer.counter = 'bargaining';
     for (const line of offer.lines) {
       line.ask = run.inventory.find((item) => item.id === line.id).listing.price;
-      line.amount = Math.min(line.ask, line.budget);
+      line.amount = Math.min(offer.bundle ? Math.round(line.ask * 1.25) : line.ask, line.budget);
     }
     offer.amount = offer.lines.reduce((sum, line) => sum + line.amount, 0);
   }
@@ -307,7 +338,7 @@ const PawnShop = ((economy, empire, loans, seasons) => {
     const items = itemsForOffer(run, offer);
     if (items.some((item) => !item)) return null;
     closeOffer(shop, offer, 'accepted', now);
-    const label = items.length === 1 ? `顾客卖出 · ${items[0].name}` : `废旧打包 · ${items.length} 件`;
+    const label = offer.bundle ? `套组成交 · ${offer.bundle}` : items.length === 1 ? `顾客卖出 · ${items[0].name}` : `废旧打包 · ${items.length} 件`;
     return sell(run, items.map((item, index) => ({ item, amount: offer.lines[index].amount })), label);
   }
 
@@ -316,6 +347,22 @@ const PawnShop = ((economy, empire, loans, seasons) => {
     const items = run.inventory.filter((item) => !item.forged);
     if (!items.length) return null;
     return { count: items.length, amount: Math.floor(items.reduce((total, item) => total + item.value, 0) * BANK_PERCENT / 100) };
+  }
+
+  function scrapQuote(run, round, itemId) {
+    if (round.leader !== economy.YOU || !['reveal', 'done'].includes(round.phase) || round.number !== run.lotNumber) return null;
+    const item = run.inventory.find(({ id }) => id === itemId);
+    if (!item || item.grade.key !== 'scrap' || item.forged || item.listing || run.repair?.itemId === itemId || item.lot !== round.number) return null;
+    const revealed = [...round.revealed].some((index) => itemId === String(round.number) + '-' + (index + 1)
+      && !round.items[index]?.contraband && round.items[index]?.grade.key === 'scrap');
+    return revealed ? { item, amount: Math.floor(item.value * 75 / 100) } : null;
+  }
+
+  function salvageScrap(run, shop, itemId, round, now) {
+    const quote = scrapQuote(run, round, itemId);
+    if (!quote) return null;
+    invalidate(shop, itemId, now);
+    return sell(run, [quote], '现场废品回收');
   }
 
   function bankSale(run, shop, now) {
@@ -334,10 +381,11 @@ const PawnShop = ((economy, empire, loans, seasons) => {
   }
 
   return { MAX_PRICE, create, restore, capacity, worth, visit, advance, advanceBorrower, isPaused, setListing, unlist, decline, accept, actOnPledge,
-    bankQuote, bankSale, invalidate, inspect, matchLimits, counter };
+    bankQuote, bankSale, scrapQuote, salvageScrap, invalidate, inspect, matchLimits, counter };
 })(typeof module !== 'undefined' && module.exports ? require('./auction.js') : Auction,
   typeof module !== 'undefined' && module.exports ? require('./empire.js') : Empire,
   typeof module !== 'undefined' && module.exports ? require('./pawn-loans.js') : PawnLoans,
-  typeof module !== 'undefined' && module.exports ? require('./market-seasons.js') : MarketSeasons);
+  typeof module !== 'undefined' && module.exports ? require('./market-seasons.js') : MarketSeasons,
+  typeof module !== 'undefined' && module.exports ? require('./museum.js') : Museum);
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PawnShop;

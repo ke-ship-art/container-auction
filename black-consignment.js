@@ -19,16 +19,22 @@ const BlackConsignment = ((auction, empire, seasons) => {
     return '';
   }
 
-  function start(run, round, id, reserve, now, rng = Math.random) {
+  function start(run, round, id, reserve, now, rng = Math.random, options) {
     if (unavailable(run, round) || auction.consignmentLive(run) || !Number.isSafeInteger(reserve) || reserve < 1 || reserve > 1_000_000_000) return null;
     const item = stock(run).find((entry) => entry.id === id);
     if (!item) return null;
     const { estimate } = item.forged;
-    const raid = rng() < raidChance(run);
+    const watchRoll = rng();
+    const raid = watchRoll < raidChance(run);
+    const live = options?.live === true;
+    const exposure = item.forged.exposure ?? .36;
     const buyers = auction.rivals.map(({ id, name, factor }, index) => ({ id, name,
-      ceiling: rng() < [.52, .77, .65][index] ? Math.round(estimate * factor * (.76 + rng() * .52)) : 0 }));
+      ceiling: rng() < (live ? [.81, .95, .86][index] - exposure * .42 : [.52, .77, .65][index])
+        ? Math.round(estimate * factor * (.76 + rng() * (live ? 1.46 : .52))) : 0 }));
     const auctionState = { phase: 'live', itemId: id, name: item.name, reserve, estimate, raid, buyers,
       price: 0, leader: null, bids: [], turn: 0, nextAt: now + BID_INTERVAL, deadline: now + DURATION };
+    if (live) Object.assign(auctionState, { live: true, raid: false, pressure: Math.round(12 + exposure * 24),
+      exposure, watchRoll, patrol: raidChance(run), waves: 0, deadline: now + 6500 });
     run.consignment = auctionState;
     return auctionState;
   }
@@ -62,6 +68,7 @@ const BlackConsignment = ((auction, empire, seasons) => {
   function advance(run, now) {
     const listing = run.consignment;
     if (listing?.phase !== 'live') return null;
+    if (listing.live) return advanceLive(run, listing, now);
     const previous = listing.turn;
     while (listing.nextAt <= Math.min(now, listing.deadline)) {
       const buyer = listing.buyers[listing.turn % listing.buyers.length];
@@ -77,7 +84,68 @@ const BlackConsignment = ((auction, empire, seasons) => {
     return listing.phase !== 'live' || previous !== listing.turn ? listing : null;
   }
 
-  return { RAID_CHANCE, BAN_ROUNDS, raidChance, stock, suggested, unavailable, start, advance };
+  function advanceLive(run, listing, now) {
+    const previous = listing.turn;
+    while (listing.nextAt <= Math.min(now, listing.deadline)) {
+      const buyer = listing.buyers[listing.turn % listing.buyers.length];
+      listing.turn++;
+      listing.nextAt += BID_INTERVAL;
+      listing.pressure = Math.min(100, listing.pressure + 5 + Math.round(listing.exposure * 4));
+      if (!listing.leader && buyer.ceiling >= listing.reserve) {
+        listing.price = listing.reserve;
+        listing.leader = buyer.id;
+        listing.bids.push({ actor: `匿名席 ${listing.buyers.indexOf(buyer) + 1}`, price: listing.price });
+      }
+      if (listing.patrol && listing.pressure >= 100) {
+        listing.raid = true;
+        settle(run, listing);
+        return listing;
+      }
+    }
+    if (now >= listing.deadline) {
+      listing.raid = Boolean(listing.patrol && listing.leader
+        && (listing.pressure >= 70 || listing.watchRoll < listing.patrol * (1 + listing.waves)));
+      if (!listing.raid) listing.leader = null;
+      settle(run, listing);
+    }
+    return listing.phase !== 'live' || previous !== listing.turn ? listing : null;
+  }
+
+  function decide(run, action, now) {
+    const listing = run.consignment;
+    if (!listing?.live || listing.phase !== 'live' || !['press', 'cashout'].includes(action)) return null;
+    advanceLive(run, listing, now);
+    if (listing.phase !== 'live') return listing;
+    if (!listing.leader) return null;
+    if (action === 'cashout') {
+      settle(run, listing);
+      return listing;
+    }
+    if (now < (listing.decisionAt ?? 0)) return null;
+    listing.waves++;
+    listing.pressure = Math.min(100, listing.pressure + 18 + Math.round(listing.exposure * 19));
+    if (listing.patrol && (listing.pressure >= 100 || (listing.pressure >= 68
+      && listing.watchRoll < listing.patrol * (.9 + listing.waves * .62 + listing.exposure)))) {
+      listing.raid = true;
+      settle(run, listing);
+      return listing;
+    }
+    const amount = Math.round(listing.price * (1.20 + ((listing.turn + listing.waves) % 5) * .05));
+    const bidder = listing.buyers.find((buyer) => buyer.id !== listing.leader && buyer.ceiling >= amount)
+      ?? listing.buyers.find((buyer) => buyer.ceiling >= amount);
+    listing.lastPushMatched = Boolean(bidder);
+    if (bidder) {
+      listing.leader = bidder.id;
+      listing.price = amount;
+      listing.bids.push({ actor: `匿名席 ${listing.buyers.indexOf(bidder) + 1}`, price: amount });
+    }
+    listing.deadline = now + Math.max(2100, 4000 - listing.pressure * 19);
+    listing.nextAt = now + BID_INTERVAL;
+    listing.decisionAt = listing.nextAt;
+    return listing;
+  }
+
+  return { RAID_CHANCE, BAN_ROUNDS, raidChance, stock, suggested, unavailable, start, advance, decide };
 })(typeof module !== 'undefined' && module.exports ? require('./auction.js') : Auction,
   typeof module !== 'undefined' && module.exports ? require('./empire.js') : Empire,
   typeof module !== 'undefined' && module.exports ? require('./market-seasons.js') : MarketSeasons);

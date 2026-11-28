@@ -89,3 +89,6 @@
   .buyers { margin-bottom: 4px; }
   .bid-controls .button { min-height: 32px; }
 }
+@media (min-width: 850px) and (max-height: 780px) {
+  #auction-view.show-result > .catalog-toolbar { display: none; }
+}

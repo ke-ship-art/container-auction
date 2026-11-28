@@ -39,6 +39,7 @@ const SaveGame = (() => {
       round.venue = Auction.venues[round.index];
       round.surveys ??= {};
       round.revealed = new Set(round.revealed);
+      if (round.redSeal?.state === 'pending') round.redSeal.until += offset;
       if (round.phase === 'live') {
         for (const key of ['startedAt', 'deadline', 'nextBidAt']) round[key] += offset;
         round.ai.forEach((rival) => { rival.nextAt += offset; });
@@ -50,6 +51,7 @@ const SaveGame = (() => {
       if (run.consignment?.phase === 'live') {
         run.consignment.deadline += offset;
         run.consignment.nextAt += offset;
+        if (Number.isFinite(run.consignment.decisionAt)) run.consignment.decisionAt += offset;
       }
       normalizeSeizureProfit(run);
       Auction.hydrateRivalry(run);

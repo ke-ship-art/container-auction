@@ -149,6 +149,14 @@ const AuctionEffects = (() => {
       });
       note(t + .72, .28, 122, 42, .26, 'sine', slapback);
     },
+    'latch-strike'(t) {
+      texture(t, .09, 2800, .23);
+      note(t + .016, .12, 510, 143, .19, 'triangle', slapback);
+    },
+    'cargo-rummage'(t) {
+      texture(t, .16, 1700, .22);
+      texture(t + .06, .12, 430, .18);
+    },
     'repair-scrub'(t) {
       texture(t, .092, 2420, .16);
       texture(t + .023, .082, 830, .13);
@@ -256,6 +264,20 @@ const AuctionEffects = (() => {
       texture(t + .15, .18, 3800, .17);
       note(t + .29, .10, 1360, 910, .075, 'sine');
     },
+    'cache-unlock'(t) {
+      texture(t, .040, 2800, .12);
+      note(t + .038, .075, 430, 280, .19, 'triangle');
+      note(t + .093, .33, 110, 57, .30, 'sine', slapback);
+      note(t + .16, .29, 980, 970, .075, 'sine');
+    },
+    'rival-bait'(t) {
+      note(t, .13, 166, 86, .23, 'triangle', slapback);
+      note(t + .105, .15, 233, 159, .13, 'sine');
+    },
+    'patrol-contact'(t) {
+      note(t, .15, 111, 78, .14, 'sine', slapback);
+      note(t + .075, .11, 271, 215, .095, 'triangle');
+    },
   };
 
   function play(cue) {
@@ -267,6 +289,31 @@ const AuctionEffects = (() => {
     const ready = unlock();
     if (ready) void ready.then(() => play(cue));
     else play(cue);
+  }
+
+  function detectorPulse(strength) {
+    if (!soundEnabled || audioContext?.state !== 'running' || document.hidden) return;
+    const start = audioContext.currentTime + .014;
+    const pitch = 230 + strength * 1300;
+    note(start, .11, pitch, pitch * .78, .10 + strength * .07, 'sine');
+    if (strength > .7) note(start + .055, .12, pitch * 1.32, pitch, .085, 'triangle');
+  }
+
+  function cargoBurst(node, kind) {
+    if (motion.matches) return;
+    const layer = node.querySelector('.cargo-debris');
+    if (!layer) return;
+    layer.dataset.material = kind;
+    const fragments = Array.from({ length: 15 }, (_, index) => {
+      const fragment = document.createElement('i');
+      const angle = index * 2.4;
+      fragment.style.setProperty('--debris-x', `${Math.cos(angle) * (21 + index % 5 * 11)}px`);
+      fragment.style.setProperty('--debris-y', `${Math.sin(angle) * (26 + index % 5 * 8) - 16}px`);
+      fragment.style.setProperty('--debris-turn', `${angle}rad`);
+      return fragment;
+    });
+    layer.replaceChildren(...fragments);
+    setTimeout(() => fragments.forEach((fragment) => fragment.remove()), 660);
   }
 
   function priceImpact(display) {
@@ -604,7 +651,7 @@ const AuctionEffects = (() => {
     clearParticles();
   }
 
-  return { unlock, play, playInteraction, priceImpact, openShutter, burst, heartbeat, paddle, extendBid, bidEvents, clearBidBubbles, sale, survey, charge, treasure, reveal, seizure, consignmentRaid, finale, stopFinale, reset, setSound, get soundEnabled() { return soundEnabled; } };
+  return { unlock, play, playInteraction, detectorPulse, cargoBurst, priceImpact, openShutter, burst, heartbeat, paddle, extendBid, bidEvents, clearBidBubbles, sale, survey, charge, treasure, reveal, seizure, consignmentRaid, finale, stopFinale, reset, setSound, get soundEnabled() { return soundEnabled; } };
 })();
 
 function playRepairFeedback(result, visible, effects = AuctionEffects) {

@@ -186,6 +186,10 @@
       if (chant && $('bid-extension').hidden && onStage()) AuctionEffects.play('auctioneer-tick');
     }
     if (!live) $('bid-extension').hidden = true;
+    if (live && !round.folded) {
+      const snipe = $('table-tactics').querySelector('[data-action="snipe"]');
+      snipe.disabled = round.leader === Auction.YOU || Boolean(round.sniped) || Auction.lowestBid(round) > run.cash || left > 2000;
+    }
     if (live) renderBuyerMoods(now);
     if (!pressure || !onStage()) { nextBeat = 0; return; }
     const pace = 270 + left * .095;
@@ -202,23 +206,42 @@
   const button = (action, label, style = 'primary') => `<button class="button ${style}" data-action="${action}">${label}</button>`;
   const ending = createEmpireView({ run: () => run, round: () => round, money, signed });
   const showcase = createMuseumShowcase({ run: () => run, money, artwork: museumArtwork, onChange() { renderMuseum(); commit(); } });
-  const stage = createAuctionStage({ hero: $('lot-hero'), buyers: $('buyers'), artwork: museumArtwork, icon, onFound() {
+  const stage = createAuctionStage({ hero: $('lot-hero'), buyers: $('buyers'), artwork: museumArtwork, icon, money, onSurvey: completeSurvey, onFound() {
     if (finishInspection()) commit();
   } });
-  let palletSequence = null;
-  let cardSequence = null;
-  let cuttingSeal = null;
-  $('cards').addEventListener('pointermove', (event) => {
-    if (event.pointerType !== 'mouse') return;
-    const card = event.target.closest('button.item-card:not(.flipped, .charging)');
-    if (!card) return;
-    const rect = card.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width - .5;
-    const y = (event.clientY - rect.top) / rect.height - .5;
-    card.style.setProperty('--lid-tilt-x', `${y * -14}deg`);
-    card.style.setProperty('--lid-tilt-y', `${x * 14}deg`);
-    card.style.setProperty('--lid-light-x', `${x * 65}%`);
+  const search = createCargoSearchView({
+    root: $('cards'), run: () => run, money, signed, artwork: museumArtwork, nameOf,
+    onCover: uncoverCargo, onPallet: tearPallet, onPackage: openPackage, onScrap: recycleCargo,
+    onRepair(id) {
+      if (!id || run.repair || !pawn.selectWorkshop(id)) return;
+      switchView('shop');
+      commit();
+    },
   });
+  let cardSequence = null;
+  let holdingPry;
+  $('cards').addEventListener('pointerdown', (event) => {
+    const lever = event.target.closest('[data-action="cache-pry"]:enabled');
+    if (!lever || event.button !== 0) return;
+    lever.setPointerCapture(event.pointerId);
+    holdingPry = { lever, id: event.pointerId, at: performance.now() };
+  });
+  $('cards').addEventListener('pointercancel', () => { holdingPry = undefined; });
+  $('cards').addEventListener('pointerup', (event) => {
+    if (event.pointerId !== holdingPry?.id) return;
+    const { lever, at } = holdingPry;
+    holdingPry = undefined;
+    if (!lever.isConnected || performance.now() - at < 600) return;
+    const cancelClick = (click) => { click.preventDefault(); click.stopImmediatePropagation(); };
+    lever.addEventListener('click', cancelClick, { capture: true, once: true });
+    setTimeout(() => lever.removeEventListener('click', cancelClick, true), 0);
+    for (let turn = 0; turn < 3 && round.cache?.state === 'locked'; turn++) workCache('pry', 'steady');
+  });
+  let cuttingSeal = null;
+  let sealHits = 0;
+  $('seal-strike').addEventListener('click', () => strikeSeal(1));
+  installCargoDrag($('seal-gate'), '#seal-strike', () => strikeSeal(3));
+  installCargoTouchTaps(document, ':is(.auction-tools, #stage-survey, #bid-controls, #cards, #result-actions, #workshop-panel, .nav) button, #seal-strike');
   function refreshAfterTrade() {
     if (round.phase === 'ready' && entryCost() > run.cash && canContinue()) {
       openLot(AuctionCatalog.canEnter(run, round.index) ? round.index : 0);
@@ -263,7 +286,10 @@
   const consign = createConsignmentView({
     run: () => run, round: () => round, money, clock,
     onBegin() { refreshAfterTrade(); commit(); },
-    onBid: commit,
+    onBid(result) {
+      if (result?.live && result.pressure >= 70 && $('consignment-dialog').open) AuctionEffects.play('patrol-contact');
+      commit();
+    },
     onSettled(result) {
       refreshAfterTrade();
       if (view === 'shop') pawn.render();
@@ -280,6 +306,17 @@
     <span class="buyer-relation" hidden></span>
   </div>`).join('');
   const seats = Object.fromEntries(Array.from($('buyers').children, (node) => [node.dataset.actor, node]));
+  $('buyers').addEventListener('click', (event) => aimAtRival(event.target));
+  $('buyers').addEventListener('keydown', (event) => {
+    if (['Enter', ' '].includes(event.key) && aimAtRival(event.target)) event.preventDefault();
+  });
+
+  function aimAtRival(target) {
+    const seat = target.closest('.buyer[data-gaze]');
+    if (!seat) return false;
+    stage.watchPackage(Number(seat.dataset.gaze));
+    return true;
+  }
 
   function tacticOutcome(tactic) {
     if (!tactic.success) return '对手未受震慑';
@@ -302,8 +339,8 @@
     for (const id of ProTools.surveys) {
       const node = surveyButtons[id];
       const detail = round.surveys[id] ? '本箱已测' : ProTools.trialAvailable(run, round, id) ? '免费试扫' : toolStatus(id);
-      node.hidden = Boolean(ProTools.catalog[id].ocean) !== Boolean(round.cargo);
-      node.disabled = !ProTools.surveyAvailable(run, round, id);
+      node.hidden = Boolean(ProTools.catalog[id].ocean && !round.cargo);
+      node.disabled = round.phase !== 'ready' || (!round.surveys[id] && !ProTools.surveyAvailable(run, round, id));
       node.querySelector('small').textContent = detail;
       node.title = `${ProTools.catalog[id].name} · ${detail}`;
     }
@@ -314,6 +351,14 @@
     const contents = results.map((id) => `<p><b>${labels[id]}</b> <span>${round.surveys[id]}</span></p>`).join('');
     if (report.innerHTML !== contents) report.innerHTML = contents;
     stage.render(round);
+  }
+
+  function completeSurvey(target, id, index) {
+    if (target !== round || !ProTools.survey(run, round, id, index)) return;
+    renderSurveyTools();
+    stage.showSurvey(round, id, true);
+    finishInspection();
+    commit();
   }
 
   function finishInspection() {
@@ -330,10 +375,10 @@
     if (panel.hidden) return;
     const step = guide.step;
     const prompts = [
-      '扫过舞台光点看线索，或借一台仪器免费试扫。',
+      '拖动手电寻找货堆，或借一台仪器免费试扫。',
       '开始竞拍。沈老板重估价，方小刀抢先抬价，许伯爱压秒。',
       round.phase === 'live' ? '预算内跟价。拍下后剪封开箱。'
-        : round.phase === 'reveal' ? (sealNeeded() ? '先拆封，再逐件翻牌或全部鉴定。' : '逐件翻牌，或点「全部鉴定」开箱。')
+        : round.phase === 'reveal' ? (sealNeeded() ? '敲锁扣或划切锁链，也可直接开门。' : '拨开掩体逐件拆包，或点「全部翻找拆开」。')
         : round.phase === 'done' ? '这箱没拿到。点「下一轮」再试一箱。' : '再拍一箱试试。得手后拆封鉴定。',
       '藏品已入仓。到典当行给一件物品定价上架。',
     ];
@@ -348,6 +393,15 @@
     const bidding = round.phase === 'live' && !round.folded;
     const aidAvailable = round.phase === 'ready' && needsAid();
     const canEnter = entryCost() <= run.cash && Auction.canBook(run, round.index) && !Auction.consignmentLive(run);
+    const tactics = $('table-tactics');
+    tactics.hidden = !bidding;
+    if (bidding) {
+      const bid = Auction.lowestBid(round);
+      const blocked = round.leader === Auction.YOU;
+      tactics.querySelector('[data-action="bait"]').disabled = Boolean(round.bait) || blocked || bid + round.venue.step > run.cash;
+      tactics.querySelector('[data-action="drop"]').disabled = !round.bait || Boolean(round.bait.dropped);
+      tactics.querySelector('[data-action="snipe"]').disabled = blocked || round.sniped || bid > run.cash || round.deadline - performance.now() > 2000;
+    }
     controls.start.hidden = round.phase !== 'ready' || (aidAvailable && !canEnter);
     controls['aid-open'].hidden = !aidAvailable;
     controls.skip.hidden = round.phase !== 'live' || !round.folded;
@@ -376,10 +430,11 @@
       controls.tactic.setAttribute('aria-label', `霸气加价 ${money(jump)} · ${detail}`);
       tactic = leading ? round.events.findLast(({ type }) => type === 'bid')?.tactic : null;
       note = tactic ? `「这口价，我出了！」 ${tacticOutcome(tactic)}`
+        : round.bait && !round.bait.dropped ? '诱抬已出价。无人接手就甩锅，落槌仍由你付款。'
         : leading ? '保住最高价，等候落槌' : minimum > run.cash ? '本金不足以继续出价，可以弃牌'
           : !run.equipment.tactic ? '震慑牌可在工具柜购置' : `震慑牌 · ${detail}`;
     } else if (round.phase === 'live') {
-      note = '已弃牌 · 等待本轮成交';
+      note = round.bait?.backfire ? '对手没接价 · 你的最高价仍有效' : '已弃牌 · 等待本轮成交';
     }
     $('bid-controls').hidden = round.phase !== 'live' && round.phase !== 'ready';
     const controlNote = $('control-note');
@@ -388,10 +443,14 @@
   }
 
   const rivalMoods = { calm: '淡定', bluffing: '挑衅', hesitating: '犹豫', lurking: '蹲守', shaken: '受震', passed: '退场' };
+  const rivalAttitudes = { heated: '上头', wary: '被坑戒备', short: '资金吃紧' };
   const rivalRelations = { feud: '死磕', wary: '忌惮', recognizes: '眼熟' };
   const rivalActions = {
     steady: ['稳健跟进', '这价还有余地。'], raise: ['抢先抬价', '这口你敢跟？'],
     aggressive: ['连跳抬价', '跳两口，跟得上吗？'], snipe: ['压哨出手', '这口我收了。'],
+    bait: ['虚晃诱抬', '这箱我要了。'], 'took-bait': ['抢接高价', '别想轻松拿走。'],
+    'read-bait': ['识破诱抬', '又来这套？留着自己拆吧。'], 'player-snipe': ['死盯压秒', '最后这口我跟。'],
+    'sniped-out': ['被压秒击退', '来不及了，留给你。'],
     intimidated: ['被震慑，退出竞价', '这价太狠。'], slowed: ['被震慑，暂缓举牌', '等等，让我算算。'],
     'price-pass': ['退出竞价', '不陪你疯了。'],
     feud: ['认出你，准备死磕', '这回可轮到我了。'], wary: ['认出你，谨慎观望', '你那手，我记着。'],
@@ -405,6 +464,8 @@
   const rivalLine = ({ actor, cue }) => rivalVoices[actor]?.[cue] ?? rivalActions[cue]?.[1];
 
   function renderBuyerMoods(now) {
+    const tells = [];
+    const live = round.phase === 'live';
     for (const rival of round.ai) {
       const seat = seats[rival.id];
       const mood = Auction.rivalMood(round, rival, now);
@@ -413,9 +474,44 @@
         seat.title = `${rival.name} · ${rival.style} · ${rivalMoods[mood]}`;
       }
       const caption = seat.querySelector('small');
-      const label = round.phase === 'ready' ? rival.style : rivalMoods[mood];
+      const baseline = rivalAttitudes[rival.attitude];
+      const label = round.phase === 'ready' ? baseline ?? rival.style : (mood === 'calm' && baseline) || rivalMoods[mood];
       if (caption.textContent !== label) caption.textContent = label;
+      let tell = '';
+      if (live && !rival.passed && rival.id !== round.leader) {
+        const next = Math.max(round.nextBidAt, rival.nextAt);
+        if (rival.id === 'shen' && mood === 'hesitating') tell = '合上账本 · 最后试探';
+        if (rival.id === 'fang' && next <= now + 720 && mood !== 'shaken') tell = '捏住牌角 · 留神跳价，可用震慑牌';
+        if (rival.id === 'xu' && round.deadline - now <= Auction.SOFT_CLOSE) tell = '低头看表 · 当心压哨';
+      }
+      if (round.phase === 'ready') {
+        const gaze = Auction.rivalGaze(round, rival);
+        if (gaze !== null) {
+          seat.dataset.gaze = gaze;
+          seat.tabIndex = 0;
+          seat.setAttribute('role', 'button');
+          const pallet = round.items[gaze].pallet;
+          tell = `盯着${pallet ? pallet + ' 托 · ' : ''}第 ${gaze + 1} 包`;
+        }
+      } else if (seat.dataset.gaze !== undefined) {
+        delete seat.dataset.gaze;
+        seat.removeAttribute('tabindex');
+        seat.removeAttribute('role');
+      }
+      if (tell) {
+        seat.dataset.tell = rival.id;
+        seat.title = `${rival.name} · ${tell}`;
+        tells.push(`${rival.name}${tell}`);
+      } else if (seat.hasAttribute('data-tell')) {
+        delete seat.dataset.tell;
+        seat.title = `${rival.name} · ${rival.style} · ${rivalMoods[mood]}`;
+      }
     }
+    const duel = live && !round.folded && round.ai.filter((rival) => !rival.passed).length === 1;
+    const banner = $('stage-tell');
+    const message = [duel ? '1 对 1 决胜' : '', ...tells].filter(Boolean).join(' ｜ ');
+    if (banner.textContent !== message) banner.textContent = message;
+    banner.hidden = !message;
   }
 
   function renderBuyers() {
@@ -455,7 +551,8 @@
     if (event.type === 'rival-intro') description += ` · 「${rivalLine(event)}」`;
     if (event.tactic) description = `霸气加价 · ${tacticOutcome(event.tactic)}`;
     if (event.extension) description += ' · 触发续拍';
-    if (event.type === 'fold') description = '退出竞价';
+    if (event.type === 'fold') description = event.cue === 'bait-backfire' ? '甩锅落空，最高价仍有效'
+      : event.cue === 'drop' ? '已有人接价，撒手退出' : '退出竞价';
     if (event.type === 'close') {
       actor = { name: '拍卖师', mark: icon('gavel'), color: 'host' };
       description = event.actor ? `${nameOf(event.actor)}拍下` : '无人举牌，流拍';
@@ -513,92 +610,69 @@
     catalog.render();
   }
 
-  function cardDetails(item, index) {
-    if (item.contraband) return `<span class="item-grade">违禁品</span>${museumArtwork(item)}
-      <strong>已查封充公</strong><span class="item-net negative">罚款 ${money(round.seizure.fine)}</span>`;
-    const cost = Auction.itemCost(round, index);
-    return `<span class="item-grade ${item.grade.key}">${item.grade.name} <span class="card-condition condition-${item.condition.key}">${item.condition.name}</span></span>
-      ${museumArtwork(item)}<strong>${item.name}</strong>
-      <span class="item-estimate">参考价 <b class="money">${money(item.value)}</b></span>
-      <span class="item-cost">分摊成本 <b class="money">${money(cost)}</b></span>
-      <span class="item-net ${tone(item.value - cost)}">估算差额 ${signed(item.value - cost)}</span>
-      ${stockAdvice(run, item)}`;
-  }
-
-  function prepareCards() {
-    const cards = $('cards');
-    cards.classList.remove('door-opened');
-    cards.classList.toggle('pallet-cards', Boolean(round.cargo));
-    cards.style.setProperty('--card-count', round.items.length);
-    const cardBody = (ocean) => `<span class="item-inner"><span class="item-cover"><span class="crate-wax" aria-hidden="true">${icon('box')}</span><strong>${ocean ? '封装货物' : '未鉴定'}</strong>${ocean ? '' : '<small>点击翻牌</small>'}</span><span class="item-face"></span></span>`;
-    cards.innerHTML = round.cargo ? round.cargo.pallets.map(({ id, slots }) => `<section class="pallet" aria-label="${id} 托盘">
-      <header><strong>${id} 托盘</strong><span>${slots.length} 件</span><button class="button secondary" data-pallet="${id}">拆封 ${id} 托</button></header>
-      <div class="pallet-deck"><div class="pallet-items">${slots.map((index) => `<div class="item-card" data-item="${index}">${cardBody(true)}</div>`).join('')}</div>
-        <div class="pallet-dust-cover" aria-hidden="true"><span><i></i><b>${id} 托 · 防雨封签</b></span></div></div>
-      <dl class="pallet-report" aria-live="polite" hidden></dl></section>`).join('')
-      : round.items.map((_, index) => `<button class="item-card" data-item="${index}" aria-label="鉴定第 ${index + 1} 件物品">${cardBody(false)}</button>`).join('');
-  }
-
-  function renderPallets() {
-    for (const pallet of round.cargo.pallets) {
-      const { id, slots, reading } = pallet;
-      const toggle = $('cards').querySelector(`[data-pallet="${id}"]`);
-      const panel = toggle.closest('.pallet');
-      const opened = slots.every((slot) => round.revealed.has(slot));
-      const opening = palletSequence?.id === id;
-      panel.dataset.stage = opened ? 'opened' : opening ? 'opening' : 'sealed';
-      panel.setAttribute('aria-busy', String(opening));
-      toggle.disabled = opened || Boolean(palletSequence);
-      toggle.textContent = opened ? '已拆封' : opening ? '揭幕中' : `拆封 ${id} 托`;
-      const report = panel.querySelector('.pallet-report');
-      const manifest = opened || round.surveys.manifest ? `<div><dt>报关单</dt><dd>${MarineCargo.palletManifest(round, pallet)}</dd></div>` : '';
-      const thermal = opened || round.surveys.thermal ? `<div><dt>红外测温</dt><dd>${reading}</dd></div>` : '';
-      const grade = opened ? `<div class="pallet-condition"><dt>实物成色</dt><dd>${MarineCargo.palletCondition(round, pallet)}</dd></div>` : '';
-      const content = manifest + thermal + grade;
-      if (report.innerHTML !== content) report.innerHTML = content;
-      report.hidden = !content;
+  function uncoverCargo(index) {
+    if (cardSequence || sealNeeded() || !CargoWorkbench.clearCover(round, index)) return;
+    search.sync(false);
+    const bay = search.slot(index);
+    if (onStage()) {
+      AuctionEffects.playInteraction('cargo-rummage');
+      AuctionEffects.cargoBurst(bay, 'cloth');
+      (round.cache?.index === index && round.cache.state === 'locked' ? $('cache-code') : bay.querySelector('[data-item]'))?.focus({ preventScroll: true });
     }
+    commit();
   }
 
-  function revealPallets(pallets) {
-    if (palletSequence || round.phase !== 'reveal') return;
-    const pending = pallets.filter(({ slots }) => slots.some((slot) => !round.revealed.has(slot)));
-    if (!pending.length) return;
-    const activeRound = round;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const sequence = { id: null, items: [] };
-    palletSequence = sequence;
+  function workCache(choice, value) {
+    if (cardSequence) return;
+    const result = Auction.unlockCache(round, choice, value);
+    if (!result) return;
+    search.sync(false);
+    const message = { incorrect: '锁舌没有对上。再核对年份尾数和货号末位。', progress: '锁扣已松动，继续稳撬。', open: '暗格弹开，可以取出密匣。' }[result];
+    search.notice(message);
+    if (onStage()) {
+      AuctionEffects.playInteraction(result === 'open' ? 'cache-unlock' : 'cargo-rummage');
+      if (result === 'open') AuctionEffects.cargoBurst(search.slot(round.cache.index), 'wood');
+    }
+    if (result === 'open') search.slot(round.cache.index)?.querySelector('[data-item]').focus({ preventScroll: true });
+    commit();
+  }
 
-    function uncoverNext() {
-      if (activeRound !== round || palletSequence !== sequence) return;
-      const pallet = pending.shift();
-      if (!pallet) {
-        palletSequence = null;
+  function tearPallet(id) {
+    const pallet = round.cargo?.pallets.find((entry) => entry.id === id);
+    if (!pallet || cardSequence || !CargoWorkbench.openPallet(round, pallet)) return;
+    search.sync(false);
+    if (onStage()) {
+      AuctionEffects.playInteraction('pallet-lift');
+      $('cards').querySelector('[data-lane="' + id + '"] [data-cover]:enabled')?.focus({ preventScroll: true });
+    }
+    commit();
+  }
+
+  function openPackage(index) {
+    if (round.revealed.has(index)) {
+      search.select(index);
+      search.sync(Boolean(cardSequence));
+    } else if (round.cache?.index === index && round.cache.state === 'locked') {
+      search.sync(false);
+      $('cache-code')?.focus({ preventScroll: true });
+    } else if (round.items[index]?.contraband) {
+      if (Auction.flagRedSeal(round, index, performance.now())) {
         renderResult();
-        if (onStage()) {
-          AuctionEffects.reveal(sequence.items, money, museumArtwork);
-          ($('cards').querySelector('[data-pallet]:enabled') ?? $('result-actions').querySelector('button'))?.focus({ preventScroll: true });
-        }
-        return;
+        commit();
+        if (onStage()) AuctionEffects.playInteraction('scan-alert');
       }
-      sequence.id = pallet.id;
-      renderResult();
-      if (onStage()) AuctionEffects.play('pallet-lift');
-      function settlePallet() {
-        if (activeRound !== round || palletSequence !== sequence) return;
-        const items = pallet.slots.map(flip).filter(Boolean);
-        sequence.items.push(...items);
-        sequence.id = null;
-        $('cards').querySelector(`[data-pallet="${pallet.id}"]`).closest('.pallet').classList.add('pallet-fresh');
-        finishFlip(items, false);
-        if (!reduced && pending.length) setTimeout(uncoverNext, 260);
-        else uncoverNext();
-      }
-      if (reduced) settlePallet();
-      else setTimeout(settlePallet, 540);
-    }
+    } else revealCards([index]);
+  }
 
-    uncoverNext();
+  function recycleCargo(id) {
+    const sale = PawnShop.salvageScrap(run, pawn.market, id, round, performance.now());
+    if (!sale) return;
+    Empire.repay(run, round);
+    search.notice('现场回收到账 ' + money(sale.amount));
+    renderResult();
+    renderAuction();
+    saveRecord();
+    AuctionEffects.playInteraction('coins');
   }
 
   function setActivity(open) {
@@ -617,9 +691,22 @@
 
   const sealNeeded = () => round.phase === 'reveal' && !round.cargo && !round.sealOpened && round.revealed.size === 0;
 
+  function strikeSeal(hits) {
+    if (!sealNeeded() || cuttingSeal) return;
+    sealHits = Math.min(3, sealHits + hits);
+    const strike = $('seal-strike');
+    strike.querySelector('meter').value = sealHits;
+    if (sealHits === 3) { openSeal(); return; }
+    AuctionEffects.playInteraction('latch-strike');
+    strike.classList.remove('struck');
+    void strike.offsetWidth;
+    strike.classList.add('struck');
+  }
+
   function openSeal() {
     if (!sealNeeded() || cuttingSeal) return;
     const activeRound = round;
+    $('seal-strike').querySelector('meter').value = 3;
     cuttingSeal = round;
     renderResult();
     const duration = onStage() ? AuctionEffects.openShutter($('seal-gate')) : 0;
@@ -631,7 +718,7 @@
       if (duration && onStage()) $('cards').classList.add('door-opened');
       renderGuide();
       commit();
-      if (onStage()) $('cards').querySelector('button')?.focus({ preventScroll: true });
+      if (onStage()) $('cards').querySelector('button:enabled')?.focus({ preventScroll: true });
     }
     if (duration) setTimeout(unseal, duration);
     else unseal();
@@ -644,6 +731,7 @@
     const lock = round.index === 0;
     const seal = $('seal-gate');
     seal.hidden = !sealed;
+    $('seal-strike').disabled = Boolean(cuttingSeal);
     seal.dataset.hardware = lock ? 'latch' : 'lead';
     seal.classList.toggle('cutting', cuttingSeal === round);
     if (!sealed) seal.querySelector('.seal-sparks').replaceChildren();
@@ -653,12 +741,17 @@
     const intake = round.intake;
     const lowCash = !revealing && !canContinue();
     const aidAvailable = needsAid();
-    $('result-title').textContent = won ? (round.cargo ? `${round.cargo.route} · 托盘鉴定` : '开箱鉴定') : '本轮结果';
+    $('result-title').textContent = won ? (round.cargo ? `${round.cargo.route} · 托盘寻货` : '内舱翻找') : '围观开箱';
+    $('result-lot-venue').textContent = round.venue.name;
     $('result-tag').textContent = won ? `${round.revealed.size} / ${round.items.length} 件已鉴定` : round.leader ? '他人成交' : '流拍';
     $('result-note').textContent = won
-      ? (revealing ? `成交价 ${money(round.price)}。${round.cargo ? '掀开防尘布，对照报关单、测温与实物成色。' : sealed ? '拆封后即可鉴定箱内物件。' : '翻开卡片即可把物品存入仓库。'}` : '物品已入仓。到典当行可按卡片建议送修或挂牌。')
+      ? (revealing ? `成交价 ${money(round.price)}。${sealed ? '砸开锁扣或划切锁链，打开卷帘门。' : '拆包后立即验货入仓。'}` : '本箱鉴定完毕。可以现场回收废品，或把有潜力的货送去工坊。')
       : round.leader ? `${nameOf(round.leader)}以 ${money(round.price)} 拍下了盲盒。` : '无人出价，本轮流拍。';
-    if (round.seizure) $('result-note').textContent += ` 海关没收 1 件违禁品，罚款 ${money(round.seizure.fine)}。`;
+    if (round.seizure) {
+      const { fine, state } = round.seizure;
+      $('result-note').textContent += state === 'escaped' ? ` 暗场冒险回款 ${money(round.redSeal.payout)}。`
+        : state === 'intercepted' ? ` 全箱罚没，罚款 ${money(fine)}，黑市封禁三轮。` : ` 海关封存红封包，罚款 ${money(fine)}。`;
+    }
     if (round.dividend) $('result-note').textContent += ` 珍宝馆到账 ${money(round.dividend)}。`;
     if (round.pledgeSettlement) {
       const { redeemed, forfeited, fakes, interest, losses } = round.pledgeSettlement;
@@ -666,15 +759,12 @@
         fakes ? `假当损失 ${money(losses)}` : ''];
       $('result-note').textContent += ` ${events.filter(Boolean).join(' · ')}。`;
     }
-    if (opening) {
-      if (won) prepareCards();
-      else $('cards').replaceChildren();
-    }
-    if (won && round.cargo) renderPallets();
+    if (opening) search.prepare(round);
+    if (won) search.sync(Boolean(cardSequence));
     $('settlement').hidden = !intake;
     if (intake) {
       const cost = round.price + (round.venue.fee ?? 0) + (round.seizure?.fine ?? 0);
-      const net = intake.market - cost;
+      const net = intake.market + (round.redSeal?.payout ?? 0) - cost;
       const contents = metric('总成本', money(cost)) + metric('入仓参考价', money(intake.market))
         + `<div class="lot-net-stamp ${tone(net)}"><span>本箱净盈亏 · 估算</span><strong class="money">${signed(net)}</strong></div>`;
       if ($('settlement').innerHTML !== contents) $('settlement').innerHTML = contents;
@@ -683,11 +773,11 @@
     else if (lowCash) $('result-note').textContent += Museum.canWait(run) ? ' 可到珍宝馆开馆收款。' : ' 现金不足 ¥100，先卖出库存或应急典当。';
     let actions = '';
     if (sealed) actions = button('cut-seal', cuttingSeal ? '拆封中…' : lock ? '撬开箱门' : '剪断铅封');
-    else if (revealing) actions = button('reveal-all', round.cargo ? '拆封全部托盘' : cardSequence ? '鉴定中…' : '全部鉴定');
+    else if (revealing) actions = button('reveal-all', cardSequence ? '正在翻找…' : '全部翻找拆开');
     else {
       if (aidAvailable) actions = button('aid-open', '申请商会援助');
       else if (lowCash && Museum.canWait(run)) actions = button('museum', '去珍宝馆');
-      else if ((won && run.inventory.length) || lowCash) actions = button('shop', '去典当行');
+      else if ((won && run.inventory.length) || lowCash) actions = button('shop', won ? '去典当行上架' : '去典当行');
       if (round.venue.black || Auction.consignmentLive(run)) {
         const risk = BlackConsignment.stock(run).length ? `<small class="stock-advice advice-risk">${consignmentRisk(run)}</small>` : '';
         actions += button('consign', `<span>黑市寄售</span>${risk}`, actions ? 'secondary' : 'primary');
@@ -696,22 +786,32 @@
     }
     $('result-actions').innerHTML = actions;
     const pendingAction = $('result-actions').querySelector('[data-action="reveal-all"], [data-action="cut-seal"]');
-    if (pendingAction) pendingAction.disabled = Boolean(palletSequence || cardSequence || cuttingSeal);
+    if (pendingAction) pendingAction.disabled = Boolean(cardSequence || cuttingSeal);
   }
 
-  function revealCards(indices) {
+  function revealCards(indices, sweep = false) {
     if (cardSequence || round.phase !== 'reveal' || sealNeeded()) return;
-    const pending = indices.filter((index) => !round.revealed.has(index));
-    if (!pending.length) return;
+    const pending = indices.filter((index) => {
+      if (!round.items[index] || round.revealed.has(index)) return false;
+      const pallet = round.cargo?.pallets.find(({ slots }) => slots.includes(index));
+      if (sweep && ((round.cache?.index === index && round.cache.state !== 'open') || round.items[index].contraband)) {
+        if (pallet) CargoWorkbench.openPallet(round, pallet);
+        CargoWorkbench.clearCover(round, index);
+        if (round.items[index].contraband) Auction.flagRedSeal(round, index, performance.now());
+        return false;
+      }
+      return sweep || (CargoWorkbench.coverCleared(round, index) && (!pallet || CargoWorkbench.palletOpen(round, pallet)));
+    });
+    if (!pending.length) { renderResult(); commit(); return; }
     const activeRound = round;
     const cards = $('cards');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timing = pending.map((index, offset) => {
       const item = round.items[index];
-      const charge = reduced || item.contraband ? 0 : { rare: 350, legend: 550 }[item.grade.key] ?? 0;
+      const charge = reduced ? 0 : { rare: 350, legend: 550 }[item.grade.key] ?? 165;
       return { index, offset: reduced ? 0 : offset * 180, charge };
     });
-    // Charges may overlap so the actual flips still land in card order, 180 ms apart.
+    // Start adjacent packages early so the opened items still arrive 180 ms apart.
     const lead = Math.max(0, ...timing.map(({ offset, charge }) => charge - offset));
     const sequence = { remaining: pending.length };
     cardSequence = sequence;
@@ -720,51 +820,50 @@
     let focusNext = document.activeElement.closest('#result') !== null;
     renderResult();
     function revealOne({ index, offset, charge }) {
-      const card = cards.querySelector(`[data-item="${index}"]`);
+      const bay = search.slot(index);
       const item = round.items[index];
+      const startPackage = () => {
+        if (!current()) return;
+        const pallet = round.cargo?.pallets.find(({ slots }) => slots.includes(index));
+        if (pallet && CargoWorkbench.openPallet(round, pallet) && onStage()) AuctionEffects.playInteraction('pallet-lift');
+        const cleared = CargoWorkbench.clearCover(round, index);
+        if (cleared || pallet) search.sync(true);
+        bay.classList.add('unpacking');
+        bay.dataset.grade = item.grade.key;
+        if (!onStage()) return;
+        if (item.contraband) AuctionEffects.playInteraction('scan-alert');
+        else if (item.grade.key === 'rare' || item.grade.key === 'legend') AuctionEffects.charge(item.grade.key);
+        else AuctionEffects.playInteraction('cargo-rummage');
+      };
       const settle = () => {
         if (!current()) return;
-        card.classList.remove('charging');
+        bay.classList.remove('unpacking');
         focusNext &&= onStage() && (document.activeElement === document.body || document.activeElement.closest('#result') !== null);
         if (--sequence.remaining === 0) {
           cardSequence = null;
           cards.removeAttribute('aria-busy');
         }
-        const result = flip(index);
-        if (result) finishFlip([result]);
+        if (Auction.reveal(run, round, index)) {
+          search.select(index);
+          if (onStage()) {
+            const wood = bay.querySelector('.shape-slats');
+            AuctionEffects.cargoBurst(bay, item.grade.key === 'scrap' ? 'dust' : wood ? 'wood' : 'paper');
+            search.burstItem(index);
+          }
+          finishFlip([item]);
+        }
         if (!cardSequence && focusNext) {
-          (cards.querySelector('button:not(.flipped)') ?? $('result-actions').querySelector('button'))?.focus({ preventScroll: true });
+          (cards.querySelector('[data-cover]:enabled, .cargo-slot:not(.unpacked) [data-item]:enabled, [data-pallet]:enabled')
+            ?? $('result-actions').querySelector('button'))?.focus({ preventScroll: true });
         }
       };
       const delay = lead + offset;
-      if (charge) {
-        const beginCharge = () => {
-          if (!current()) return;
-          card.classList.add('charging', item.grade.key);
-          if (onStage()) AuctionEffects.charge(item.grade.key);
-        };
-        if (delay > charge) setTimeout(beginCharge, delay - charge);
-        else beginCharge();
-      }
+      if (delay > charge) setTimeout(startPackage, delay - charge);
+      else startPackage();
       if (delay) setTimeout(settle, delay);
       else settle();
     }
     timing.forEach(revealOne);
-  }
-
-  function flip(index) {
-    if (!Auction.reveal(run, round, index)) return null;
-    return showCard(index);
-  }
-
-  function showCard(index) {
-    const item = round.items[index];
-    const card = $('cards').querySelector(`[data-item="${index}"]`);
-    card.querySelector('.item-face').innerHTML = cardDetails(item, index);
-    card.classList.add('flipped', item.grade.key);
-    card.removeAttribute('aria-label');
-    card.setAttribute('aria-disabled', 'true');
-    return item;
   }
 
   function finishFlip(items, withEffects = true) {
@@ -776,7 +875,7 @@
     renderAuction();
     if (view === 'shop') pawn.render();
     if (withEffects && onStage()) {
-      if (items.some((item) => item.contraband)) AuctionEffects.seizure(money(round.seizure.fine));
+      if (items.some((item) => item.contraband) && round.seizure?.fine) AuctionEffects.seizure(money(round.seizure.fine));
       else items.forEach((item) => AuctionEffects.treasure(item, money, museumArtwork));
     }
     if (round.phase === 'done') {
@@ -787,9 +886,22 @@
   }
 
   function advance(now = performance.now()) {
+    if (round.redSeal?.state === 'pending') {
+      const left = Math.ceil(Math.max(0, round.redSeal.until - now) / 1000);
+      const ticker = $('red-seal-clock');
+      const label = left + 's';
+      if (ticker && ticker.textContent !== label) ticker.textContent = label;
+      if (!cardSequence && left === 0) resolveRed('shroud', now);
+    }
     if (!Auction.advance(run, round, now)) return;
     if (round.phase !== 'live') roundClosed();
     else { renderAuction(); commit(); }
+  }
+
+  function resolveRed(choice, now) {
+    if (cardSequence || !Auction.resolveRedSeal(run, round, choice, now)) return;
+    search.select(round.redSeal.index);
+    finishFlip([round.items[round.redSeal.index]]);
   }
 
   function roundClosed() {
@@ -817,9 +929,10 @@
 
   function openLot(index) {
     AuctionEffects.reset();
-    palletSequence = null;
     cardSequence = null;
     cuttingSeal = null;
+    sealHits = 0;
+    $('seal-strike').querySelector('meter').value = 0;
     $('cards').removeAttribute('aria-busy');
     eventCount = 0;
     feedPage = 0;
@@ -882,10 +995,12 @@
     const featured = Museum.crown(run);
     const gallery = items.filter((item) => item !== featured);
     $('museum-count').textContent = `${gallery.length} 件 · 营业日 ${day}`;
-    $('museum-collection').innerHTML = gallery.length ? gallery.reverse().map((item) => `<article class="display-case rarity-${item.grade.key}">
+    const exhibition = Museum.exhibition(run);
+    $('museum-collection').innerHTML = gallery.length ? gallery.reverse().map((item) => `<article class="display-case rarity-${item.grade.key}${exhibition.active && exhibition.ids.includes(item.id) ? ' exhibition-match' : ''}">
         <div class="case-glass">${museumArtwork(item)}</div>
         <div class="case-plaque"><strong>${item.name}</strong>
-        <small>${item.grade.name} · ${item.condition.name}</small><b class="money">${money(item.value)}</b></div>
+        <small>${item.grade.name} · ${item.condition.name}</small><b class="money">${money(item.value)}</b>
+        ${exhibition.active && exhibition.ids.includes(item.id) ? '<small class="exhibition-ribbon">本季特展</small>' : ''}</div>
       </article>`).join('') : `<p class="shop-empty">${featured ? '馆藏正在镇馆特展展出。' : '在典当行仓库选择「珍藏」，把稀有或传世物品放进展柜。'}</p>`;
     $('museum-income').textContent = `每轮预计门票 ${money(tickets)} · 赞助 ${money(sponsors)}`;
     $('museum-view').querySelector('[data-action="museum-day"]').hidden = !['ready', 'done'].includes(round.phase) || !Museum.canWait(run);
@@ -893,7 +1008,10 @@
 
   function switchView(next) {
     const changed = view !== next;
-    if (next !== 'auction') AuctionEffects.reset();
+    if (next !== 'auction') {
+      stage.stopSurvey();
+      AuctionEffects.reset();
+    }
     view = next;
     document.querySelectorAll('.nav button').forEach((node) => {
       if (node.dataset.view === view) node.setAttribute('aria-current', 'page');
@@ -901,6 +1019,7 @@
       $(`${node.dataset.view}-view`).hidden = node.dataset.view !== view;
     });
     if (changed) $(`${view}-view`).parentElement.scrollTop = 0;
+    if (view === 'auction' && ['reveal', 'done'].includes(round.phase)) renderResult();
     stage.refresh();
     if (view === 'shop') pawn.render();
     if (view === 'ledger') renderLedger();
@@ -921,12 +1040,32 @@
     call(now) { if (Auction.playerBid(run, round, false, now)) { renderAuction(); commit(); } },
     raise(now) { if (Auction.playerBid(run, round, true, now)) { renderAuction(); commit(); } },
     tactic(now) { if (ProTools.intimidate(run, round, now)) { renderAuction(); commit(); } },
-    ...Object.fromEntries(ProTools.surveys.map((id) => [id, () => {
-      if (!ProTools.survey(run, round, id)) return;
-      renderSurveyTools();
-      stage.showSurvey(round, id, true);
-      finishInspection();
+    bait(now) {
+      if (!Auction.bait(run, round, now)) return;
+      if (onStage()) AuctionEffects.playInteraction('rival-bait');
+      renderAuction();
       commit();
+    },
+    drop(now) { if (Auction.drop(run, round, now)) { renderAuction(); commit(); } },
+    snipe(now) {
+      if (!Auction.snipe(run, round, now)) return;
+      if (onStage()) AuctionEffects.heartbeat(1);
+      renderAuction();
+      commit();
+    },
+    'red-shroud'(now) { resolveRed('shroud', now); },
+    'red-risk'(now) { resolveRed('risk', now); },
+    'cache-dial'() { workCache('dial', $('cache-code').value); },
+    'cache-pry'() { workCache('pry', 'steady'); },
+    'cache-force'() { workCache('pry', 'hard'); },
+    ...Object.fromEntries(ProTools.surveys.map((id) => [id, () => {
+      if (round.phase === 'ready' && round.surveys[id]) {
+        stage.showSurvey(round, id);
+        return;
+      }
+      if (!ProTools.surveyAvailable(run, round, id)) return;
+      if (id === 'scope' || id === 'detector') stage.startSurvey(id);
+      else completeSurvey(round, id);
     }])),
     consign() { consign.open(); },
     tools() {
@@ -950,8 +1089,7 @@
       commit();
     },
     'reveal-all'() {
-      if (round.cargo) { revealPallets(round.cargo.pallets); return; }
-      revealCards(round.items.map((_, index) => index));
+      revealCards(CargoWorkbench.layout(round).map(({ index }) => index), true);
     },
     shop() {
       pawn.setPane('stock');
@@ -1026,7 +1164,7 @@
     }
     if (view !== 'auction') return;
     let control;
-    if (event.code === 'Space' && !event.target.closest?.('#flashlight, #stage-survey, #first-lot-guide')) {
+    if (event.code === 'Space' && !event.target.closest?.('#flashlight, #stage-survey, #inspection-actions, #first-lot-guide, .buyer[data-gaze]')) {
       control = round.phase === 'ready' ? controls.start : controls.call;
     }
     else if (event.key.toLowerCase() === 'f') control = controls.fold;
@@ -1049,11 +1187,6 @@
       const now = performance.now();
       if (round.phase === 'live' && now >= round.deadline) advance(now);
       actions[target.dataset.action](now);
-    }
-    if (target.dataset.item) revealCards([Number(target.dataset.item)]);
-    if (target.dataset.pallet) {
-      const pallet = round.cargo?.pallets.find(({ id }) => id === target.dataset.pallet);
-      if (pallet) revealPallets([pallet]);
     }
   });
 
@@ -1087,7 +1220,6 @@
     setResultStage(result);
     if (result) {
       renderResult(true);
-      round.revealed.forEach(showCard);
     }
     renderVenues();
     renderLot();
@@ -1098,6 +1230,7 @@
   window.addEventListener('pagehide', commit);
   setInterval(() => {
     const now = performance.now();
+    if (onStage()) stage.tick(now);
     advance(now);
     pawn.update(now);
     consign.update(now);

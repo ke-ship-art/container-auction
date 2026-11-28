@@ -304,6 +304,22 @@ main > :is(#shop-view, #ledger-view, #museum-view, #ranking-view, #auction-view.
 .result-actions .button { min-width: 125px; }
 #auction-view.show-result .auction-grid, #auction-view.show-result .workbench { grid-template-rows: auto; }
 #auction-view.show-result .result { grid-template-rows: auto auto minmax(min-content, 1fr) auto auto; }
+.result-lot-venue { color: var(--muted); font-size: 12px; margin-inline-start: auto; text-align: end; }
+
+@media (min-width: 850px) and (max-height: 780px) {
+  main:has(> #auction-view.show-result:not([hidden])) { padding-block: 8px; }
+  #auction-view.show-result > :is(.page-heading, .venues) { display: none; }
+  #auction-view.show-result .auction-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #auction-view.show-result .workbench { grid-template-rows: minmax(0, 1fr); }
+  #auction-view.show-result .bid-panel { display: none; }
+  #auction-view.show-result .result { padding: 10px 12px; gap: 5px; }
+  #auction-view.show-result .result .section-heading { min-height: 25px; }
+  #auction-view.show-result .result .section-heading h2 { font-size: 19px; line-height: 1.2; }
+  #result-note { line-height: 1.3; }
+  #auction-view.show-result .result-actions .button { min-height: 36px; }
+  #auction-view.show-result .settlement :is(.metric, .lot-net-stamp) { padding-block: 3px; }
+  #auction-view.show-result .settlement :is(small, span) { line-height: 1.2; }
+}
 
 .table-panel { margin-top: 10px; padding: 13px; min-height: 0; display: flex; flex-direction: column; flex: 1; }
 .table-panel .section-heading { padding-bottom: 10px; flex-shrink: 0; }

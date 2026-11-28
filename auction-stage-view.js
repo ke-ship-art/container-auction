@@ -1,20 +1,22 @@
 'use strict';
 
-function createAuctionStage({ hero, buyers, artwork, icon, onFound }) {
+function createAuctionStage({ hero, buyers, artwork, icon, money, onFound, onSurvey }) {
   const flashlight = hero.querySelector('#flashlight');
   const hotspotButtons = [...hero.querySelectorAll('[data-hotspot]')];
   const clue = hero.querySelector('#flash-clue');
   const survey = hero.querySelector('#stage-survey');
   const projection = hero.querySelector('#survey-projection');
-  const temperatureColors = { hot: '#fc7528dc', cold: '#3bbdd9de', mild: '#c7e56fae' };
   const lighting = createLotLighting(hero, buyers);
+  const inspection = createCargoInspection(hero, onSurvey, lighting.aim);
   let activeRound;
   let activeHotspot = -1;
+  let scopeTap;
 
-  const locate = (x, y) => {
+  const locate = (x, y, discover = false) => {
     flashlight.style.setProperty('--spot-x', `${x}%`);
     flashlight.style.setProperty('--spot-y', `${y}%`);
     lighting.aim(x / 100, y / 100);
+    if (inspection.position(x, y) && discover && !inspection.mode) onFound();
   };
 
   function showClue(index) {
@@ -32,11 +34,23 @@ function createAuctionStage({ hero, buyers, artwork, icon, onFound }) {
   }
 
   function point(event) {
-    if (flashlight.hidden || event.target.closest('.survey-close')) return;
+    if (flashlight.hidden || event.target.closest('.survey-close') || hero.querySelector('[data-focusing]')) return;
     const rect = hero.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width * 100;
     const y = (event.clientY - rect.top) / rect.height * 100;
-    locate(x, y);
+    locate(x, y, true);
+    if (inspection.mode) {
+      showClue(-1);
+      if (inspection.mode === 'scope') {
+        if (event.type === 'pointerdown') scopeTap = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        if (scopeTap && Math.hypot(scopeTap.x - event.clientX, scopeTap.y - event.clientY) > 12) scopeTap = null;
+        if (event.type === 'pointerup') {
+          if (scopeTap?.id === event.pointerId) inspection.trigger();
+          scopeTap = null;
+        }
+      }
+      return;
+    }
     showClue(hotspotButtons.findIndex((node) => {
       const spot = node.getBoundingClientRect();
       return Math.hypot(event.clientX - (spot.left + spot.width / 2), event.clientY - (spot.top + spot.height / 2)) <= 37;
@@ -44,6 +58,8 @@ function createAuctionStage({ hero, buyers, artwork, icon, onFound }) {
   }
   hero.addEventListener('pointermove', point);
   hero.addEventListener('pointerdown', point);
+  hero.addEventListener('pointerup', point);
+  hero.addEventListener('pointercancel', () => { scopeTap = null; });
   hero.addEventListener('pointerleave', (event) => {
     if (!flashlight.hidden && event.pointerType !== 'touch' && !hotspotButtons.includes(document.activeElement)) showClue(-1);
   });
@@ -69,9 +85,23 @@ function createAuctionStage({ hero, buyers, artwork, icon, onFound }) {
   function showSurvey(round, id, animate = false) {
     const reading = ProTools.surveyDetails(round, id);
     if (!reading) return;
-    const { item, strength, irregular, pallets } = reading;
+    const { item, strength, irregular, pallets, index, estimate } = reading;
+    if (pallets) {
+      inspection.showPallets(id);
+      survey.hidden = true;
+      if (animate) AuctionEffects.survey(id, false);
+      return;
+    }
     survey.hidden = false;
     survey.dataset.mode = id;
+    const anchor = inspection.anchor(index);
+    if (anchor) {
+      survey.dataset.package = index;
+      survey.style.setProperty('--signal-x', `${anchor.x}%`);
+      survey.style.setProperty('--signal-y', `${anchor.y}%`);
+      survey.dataset.edge = anchor.x > 59 ? 'right' : 'left';
+      locate(anchor.x, anchor.y);
+    }
     survey.classList.toggle('survey-warning', Boolean(item?.contraband || irregular));
     projection.replaceChildren();
     if (item) projection.insertAdjacentHTML('beforeend', artwork(item));
@@ -87,33 +117,21 @@ function createAuctionStage({ hero, buyers, artwork, icon, onFound }) {
       projection.append(bars);
     }
     const title = document.createElement('strong');
-    title.textContent = item?.name ?? (pallets ? ProTools.catalog[id].short : round.surveys[id]);
+    title.textContent = item?.name ?? round.surveys[id];
     projection.append(title);
     if (item) {
       const grade = document.createElement('small');
-      grade.textContent = item.contraband ? '违禁品警报' : item.grade.name;
+      grade.textContent = item.contraband ? '红封 · 违禁品警报' : [item.grade.name, estimate?.map(money).join('–')].filter(Boolean).join(' · ');
       projection.append(grade);
     }
-    for (const pallet of pallets ?? []) {
-      const tag = document.createElement('small');
-      tag.className = 'survey-pallet-tag';
-      tag.textContent = `${pallet.id} 托 · ${pallet.label}`;
-      if (id === 'thermal') {
-        const color = temperatureColors[pallet.temperature] ?? temperatureColors.mild;
-        tag.style.setProperty('--temp-color', color);
-        survey.style.setProperty(pallet.id === 'A' ? '--temp-a' : '--temp-b', color);
-      }
-      projection.append(tag);
-    }
     survey.classList.remove('survey-sweep');
-    if (animate) {
-      void survey.offsetWidth;
-      survey.classList.add('survey-sweep');
-      AuctionEffects.survey(id, Boolean(item?.contraband || irregular));
-    }
+    void survey.offsetWidth;
+    survey.classList.add('survey-sweep');
+    if (animate) AuctionEffects.survey(id, Boolean(item?.contraband || irregular));
   }
 
   function render(round) {
+    inspection.render(round);
     lighting.render(round);
     flashlight.hidden = round.phase !== 'ready';
     if (flashlight.hidden) survey.hidden = true;
@@ -127,7 +145,23 @@ function createAuctionStage({ hero, buyers, artwork, icon, onFound }) {
     if (latest) showSurvey(round, latest);
   }
 
-  return { render, showSurvey, refresh: lighting.refresh, setUrgency: lighting.setUrgency };
+  function startSurvey(id) {
+    scopeTap = null;
+    survey.hidden = true;
+    showClue(-1);
+    inspection.begin(id);
+  }
+
+  function watchPackage(index) {
+    if (activeRound?.phase !== 'ready') return;
+    const anchor = inspection.anchor(index);
+    if (!anchor) return;
+    locate(anchor.x, anchor.y, true);
+    lighting.lock(anchor.x / 100, anchor.y / 100);
+  }
+
+  return { render, showSurvey, startSurvey, stopSurvey: inspection.stop, tick: inspection.tick,
+    refresh: lighting.refresh, setUrgency: lighting.setUrgency, watchPackage };
 }
 
 function createLotLighting(hero, buyers) {
@@ -142,7 +176,7 @@ function createLotLighting(hero, buyers) {
   }));
   let round, onScreen = false, urgent = false, frame = 0, lastFrame = 0, elapsed = 0;
   let targetX = .5, targetY = .45, spark;
-  let seatX = .5, spotX = .5, alarmStart = null;
+  let seatX = .5, spotX = .5, alarmStart = null, duel = null;
 
   function aimAtLeader() {
     const seat = [...buyers.children].find((node) => node.dataset.actor === round?.leader);
@@ -150,6 +184,17 @@ function createLotLighting(hero, buyers) {
     const card = seat?.getBoundingClientRect();
     // The seat row can sit beside or below the stage. Project its horizontal position onto the canvas.
     seatX = row.width && card?.width ? (card.left + card.width / 2 - row.left) / row.width : .5;
+    const active = round?.phase === 'live' && !round.folded ? round.ai.filter((buyer) => !buyer.passed) : [];
+    duel = null;
+    if (active.length === 1 && row.width) {
+      const center = (actor) => {
+        const rect = Array.from(buyers.children).find((node) => node.dataset.actor === actor).getBoundingClientRect();
+        return (rect.left + rect.width / 2 - row.left) / row.width;
+      };
+      duel = { you: center(Auction.YOU), rival: center(active[0].id) };
+      if (!round.leader) seatX = duel.rival;
+    }
+    hero.classList.toggle('duel-lighting', Boolean(duel));
   }
 
   function glow(x, y, radius, color, opacity) {
@@ -187,16 +232,16 @@ function createLotLighting(hero, buyers) {
     const x = targetX * w, y = targetY * h;
     const ox = w * .09, oy = h * .95;
     const spread = Math.min(h * .33, 126);
-    context.fillStyle = '#03070bdc';
+    context.fillStyle = '#080508e8';
     context.fillRect(0, 0, w, h);
     context.globalCompositeOperation = 'destination-out';
-    beam(ox, oy, x, y, spread, '255,255,255', .32);
-    glow(x, y, spread * 1.4, '255,255,255', .97);
+    beam(ox, oy, x, y, spread, '255,255,255', .33);
+    glow(x, y, spread * 1.25, '255,255,255', 1);
     const flicker = .84 + Math.sin(elapsed * 7) * .08 + Math.sin(elapsed * 19) * .05;
     glow(w * .51, 0, spread * 1.6, '255,255,255', flicker);
     context.globalCompositeOperation = 'source-over';
     beam(ox, oy, x, y, spread, '255,198,107', .11);
-    glow(x, y, spread * .88, '255,222,154', .24);
+    glow(x, y, spread * .74, '255,223,164', .26);
     glow(w * .51, 1, spread * 1.15, '255,178,85', .32 * flicker);
     glow(w * .51, 2, 13, '255,234,190', .9 * flicker);
 
@@ -248,6 +293,12 @@ function createLotLighting(hero, buyers) {
     beam(origin, -18, center, h * .72, radius * .62, tint, .16 + .14 * pulse);
     glow(center, h * .60, radius, tint, .32 + .22 * pulse);
     glow(origin, 1, radius * .52, tint, .44);
+    if (duel) {
+      const other = mode === 'emerald' ? duel.rival : duel.you;
+      const accent = mode === 'emerald' ? '255,173,87' : '117,239,176';
+      beam(w * other, -18, w * other, h * .66, radius * .45, accent, .17);
+      glow(w * other, h * .59, radius * .75, accent, .26);
+    }
     if (alarm) {
       const edge = context.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w * .5, h * .54));
       edge.addColorStop(.42, 'rgba(100,3,10,0)');

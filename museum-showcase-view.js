@@ -7,6 +7,10 @@ function createMuseumShowcase({ run, money, artwork, onChange }) {
   const choices = byId('crown-item');
   const motto = byId('crown-motto');
   const showcase = byId('crown-exhibit');
+  const exhibition = byId('museum-exhibition');
+  exhibition.addEventListener('click', (event) => {
+    if (event.target.closest('[data-open-exhibition]') && Museum.activateExhibition(run())) onChange();
+  });
 
   editor.addEventListener('click', () => {
     const state = run();
@@ -27,6 +31,10 @@ function createMuseumShowcase({ run, money, artwork, onChange }) {
 
   function render() {
     const state = run();
+    const theme = Museum.exhibition(state);
+    exhibition.dataset.active = theme.active;
+    exhibition.innerHTML = `<div><h2>${theme.name}</h2><p>${theme.ids.length} 件符合主题 · 门票和赞助 ×2 · 相关买家预算 +22%</p></div>
+      <button type="button" class="button primary" data-open-exhibition ${theme.ready && !theme.active ? '' : 'disabled'}>${theme.active ? '共振展出中' : theme.ready ? '开启本季特展' : '集齐两件入馆藏品'}</button>`;
     const item = Museum.crown(state);
     editor.disabled = !state.museum.items.some(Museum.crownEligible);
     editor.textContent = item ? '更换展品／题词' : '挑选展品';

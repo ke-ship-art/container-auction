@@ -4,16 +4,18 @@ function consignmentRisk(run) {
   return `缉查风险 ${Math.round(100 * BlackConsignment.raidChance(run))}%`;
 }
 
+function worthwhileRepair(item) {
+  return Workshop.repairProspect(item);
+}
+
 function stockAdvice(run, item) {
   if (item.forged) {
     return `<span class="stock-advice advice-risk" title="寄售查实后会没收货物、罚款并封禁黑市">${consignmentRisk(run)}</span>`;
   }
   if (item.listing || (run.repair && run.repair.itemId === item.id)) return '';
-  const worthRepairing = item.condition.damaged
-    && Workshop.options(item).some(({ id, value, fee }) => id !== 'forge' && value - item.value > fee);
-  return worthRepairing
-    ? '<span class="stock-advice advice-repair" title="工坊预计增值高于修复费">建议整修</span>'
-    : '<span class="stock-advice advice-sell" title="可按参考价上架，成交价由报价和议价决定">建议直卖</span>';
+  const repair = worthwhileRepair(item);
+  if (!repair) return '<span class="stock-advice advice-sell" title="可按参考价上架，成交价由报价和议价决定">建议直卖</span>';
+  return `<span class="stock-advice advice-repair" title="估值增量扣除修复费后的空间为 ¥${repair.lift}">${repair.discovery ? '泥垢下疑似暗藏款' : `建议整修 · 预期 ¥${repair.value}`}</span>`;
 }
 
 function createPawnView({ run, active, needsAid, reserved, money, signed, tone, clock, icon, savedMarket, onSale, onRepair, onSpend, onCollect, onConsign, onStateChanged }) {
@@ -300,35 +302,62 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
       return;
     }
     const reveal = completed && restored.discovered;
-    const workingSurface = repair && repair.method.id !== 'forge';
+    const alignment = repair?.alignment;
+    const workingSurface = repair && repair.method.id !== 'forge' && !alignment;
+    const potential = Workshop.hasDiscovery(item);
     const grime = item.condition.key === 'worn' ? 'cracks' : item.icon === 'vase' || item.icon === 'picture' || item.icon === 'book' ? 'oil' : 'rust';
     bench.innerHTML = `<article class="bench-card bench-with-art ${reveal ? 'bench-discovered' : ''}">
-      <div class="bench-media ${workingSurface ? 'bench-scrubbing' : ''}">
+      <div class="bench-media ${workingSurface ? 'bench-scrubbing' : ''}" ${workingSurface ? `data-repair-trace="${potential ? 'maker' : 'finish'}"` : ''}>
         ${reveal ? '<span class="repair-beam" aria-hidden="true"></span><span class="repair-discovery-tag">落款现世</span>' : ''}
         ${CollectibleArt.markup(item, icon)}
-        ${workingSurface ? `<canvas data-polish="${grime}" width="360" height="240" tabindex="0" aria-label="滑动或按空格擦拭藏品"></canvas><div class="repair-dust" aria-hidden="true"></div>` : ''}
+        ${workingSurface ? `<span class="repair-trace" aria-hidden="true"></span><canvas data-polish="${grime}" width="360" height="240" tabindex="0" aria-label="滑动或按空格擦拭藏品"></canvas><div class="repair-dust" aria-hidden="true"></div><span class="repair-gloss" aria-hidden="true"></span><small data-clean-read role="status"></small>` : ''}
       </div>
       <div class="bench-work">
       <div class="bench-item"><div><h3>${item.name}</h3><p>${item.grade.name} · ${conditionLabel(item)}</p></div></div>
-      ${completed ? `<div class="bench-result" role="status"><strong>${restored.discovered ? '鉴宝暴击 · 暗藏玄机' : '修复完成'}</strong>
-        <p>参考价 <s>${money(restored.before)}</s> <b class="money positive">${money(item.value)}</b></p></div>
+      ${completed ? `<div class="bench-result" role="status"><strong>${restored.discovered ? '鉴宝暴击 · 发现隐匿落款'
+        : restored.damaged ? '薄釉受损 · 估值按新成色结算' : restored.misaligned ? '拼合留缝 · 成色低于极品' : '原品翻新 · 品相已复原'}</strong>
+        <p>参考价 <s>${money(restored.before)}</s> <b class="money positive">${money(item.value)}</b></p>
+        ${restored.premium ? `<small class="bench-craft">精工手艺 +${money(restored.premium)}</small>` : restored.precise ? '<small class="bench-craft">精工鉴真 · 鉴定概率 30%</small>' : restored.assisted ? '<small class="muted">帮手收尾 · 基础收益</small>' : ''}</div>
         <button class="button primary" data-shop="edit" data-id="${item.id}">${item.listing ? '修改挂牌价' : '定价上架'}</button>
         ${item.listing ? '<p class="bench-hint">原挂牌价已恢复，可按新估值改价。</p>' : ''}`
         : `<div class="bench-stats"><span>基准价 <b>${money(item.baseValue)}</b></span>
           <span>参考价 <b>${money(item.value)}</b></span><span>累计成本 <b>${money(Auction.invested(item))}</b></span></div>
           ${repair ? `<div class="bench-progress"><p>${repair.method.name}进行中</p><p id="repair-progress"></p></div>
-            ${workingSurface ? '<div class="bench-options"><button class="button primary" data-shop="polish">细心打磨</button><button class="button secondary" data-shop="polish-help">帮手速修</button></div><p class="bench-hint">拖动擦拭。计时结束后自动收尾。</p>' : ''}`
-            : `<div class="bench-options">${options.map((method) => `<button class="button ${method.result === 'pristine' ? 'primary' : 'secondary'}"
+            ${alignment ? `<div class="alignment-board">${Workshop.alignmentTargets.map((goal, index) => `<div class="alignment-row" style="--alignment-goal:${goal}%">
+              <label>${['齿轮', '扣榫', '纹片'][index]}<input aria-label="零件 ${index + 1} 滑轨" type="range" min="0" max="100" value="50" data-align="${index}"></label>
+              <button class="button secondary" data-shop="align-part" data-id="${index}">${alignment[index] === null ? '落榫' : alignment[index] <= 5 ? '已精准' : '重新落榫'}</button></div>`).join('')}</div>
+              <p class="bench-hint">把滑块对准金色榫口再锁定。偏差超过 12 格会留下接缝。</p>` : ''}
+            ${workingSurface || alignment ? `<div class="bench-options">${workingSurface ? '<button class="button primary" data-shop="polish">细心打磨</button>' : ''}<button class="button secondary" data-shop="polish-help">帮手速修</button></div>
+              ${workingSurface ? `<p class="bench-hint">沿浅金龟裂处慢擦。擦净 ≥85% 且釉面完好，${potential ? '鉴真升至 30%' : '可获 10% 精工溢价'}。</p>` : ''}` : ''}`
+            : `${options.some(({ id }) => id === 'forge') ? `<div class="forge-tuning"><label>虚高幅度<input id="forge-greed" type="range" min="0" max="100" value="50"></label><label>破绽遮掩<input id="forge-disguise" type="range" min="0" max="100" value="50"></label><output id="forge-quote"></output></div>` : ''}
+              <div class="bench-options">${options.map((method) => `<button class="button ${method.result === 'pristine' ? 'primary' : 'secondary'}"
                 data-shop="start-repair" data-id="${item.id}" data-method="${method.id}" ${method.fee > renderedFunds ? 'disabled' : ''}>
-                <span>${method.name} · ${money(method.fee)}</span><small>${method.id === 'forge' ? '加工约 5 秒 · 完工后只可黑市寄售' : `${method.condition.name} · 预计 ${money(method.value)}`}</small>
+                <span>${method.name}${method.id === 'forge' ? '' : ' · ' + money(method.fee)}</span><small>${method.id === 'forge' ? '锁定报价并制证 · 只可黑市寄售' : `${method.condition.name} · 预计 ${money(method.value)}`}</small>
               </button>`).join('')}</div>
               <p class="bench-hint">${options.every((method) => method.fee > renderedFunds) ? '可用现金不足以支付修复费。'
-                : Workshop.hasDiscovery(item) ? '暗藏玄机 · 15% 概率鉴出稀有或传世' : '修复费计入累计成本。'}
+                : potential ? '基础鉴真 15%，精工鉴真 30%。' : '修复费计入累计成本，精工可增加 10% 参考价。'}
                 ${funds ? ` · 已为当前出价保留 ${money(funds)}` : ''}${item.listing ? ' · 加工时暂停顾客报价' : ''}</p>`}`}
       </div></article>`;
     surface.paint();
     surface.refresh(now);
+    quoteForge();
   }
+
+  function forgeConfig() {
+    return $('forge-greed') ? { greed: $('forge-greed').valueAsNumber, disguise: $('forge-disguise').valueAsNumber } : undefined;
+  }
+
+  function quoteForge() {
+    const profile = forgeConfig();
+    if (!profile) return;
+    const { fee, multiplier, exposure } = Workshop.forgeProfile(profile);
+    $('forge-quote').textContent = `材料费 ${money(fee)} · 虚估 ×${multiplier.toFixed(2)} · 露馅权重 ${Math.round(exposure * 100)}%`;
+    $('workshop-bench').querySelector('[data-method="forge"]').disabled = fee > run().cash - reserved();
+  }
+
+  $('workshop-bench').addEventListener('input', (event) => {
+    if (event.target.id === 'forge-greed' || event.target.id === 'forge-disguise') quoteForge();
+  });
 
   const historyText = {
     open: ({ amount }) => `出价 ${money(amount)}`,
@@ -346,6 +375,9 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
     insulted: () => '误斥真品 · 顾客愤然离开',
     salvaged: () => '已按废料价买断',
     'salvage-refused': () => '顾客收回物件，拒绝买断',
+    proved: () => '顾客被当面举证，留下废料抵偿。',
+    uncorroborated: () => '指证的部位不对，顾客收走物件。',
+    bought: () => '已按急售价买断，物件归入仓库。',
   };
 
   const portraits = { regular: 'regular', collector: 'collector', recycler: 'recycler', 周女士: 'zhou', 梁先生: 'liang', 陈先生: 'chen' };
@@ -381,7 +413,7 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
   }
 
   function pledgeOffer(offer) {
-    const { item, rate, interest, area, clue } = offer.loan;
+    const { item, rate, interest } = offer.loan;
     const { customer, amount, state, id } = offer;
     const funds = run().cash - reserved();
     const voice = offer.patience === offer.maxPatience ? borrowerVoices[customer.name] : offer.patience === 1
@@ -395,20 +427,35 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
         <div><dt>利息 ${rate}% · ${PawnLoans.TERM} 轮后结算</dt><dd class="money">${money(interest)}</dd></div>
         <div><dt>应收本息</dt><dd class="money">${money(amount + interest)}</dd></div></dl>
       ${state === 'open' ? `
-        ${offer.inspected ? `<p class="inspection-clue" tabindex="-1"><strong>${area}</strong><span>${clue}</span></p>` : ''}
+        ${offer.inspected ? PledgeOptics.render(offer) : ''}
         <div class="pledge-check">
-          <button type="button" class="button secondary inspect-pledge" data-shop="pledge-inspect" data-quote="${id}"${offer.inspected ? ' title="每次重复核验消耗一格耐心"' : ''}>${icon('search')}${offer.inspected ? '再次核验' : '高倍放大镜'}</button>
+          ${offer.inspected ? '' : `<button type="button" class="button secondary inspect-pledge" data-shop="pledge-inspect" data-quote="${id}">${icon('search')}展开掌眼台</button>`}
           <button type="button" class="button quiet" data-shop="handbook" aria-haspopup="dialog">对照典当手册</button>
         </div>
         <div class="quote-actions pledge-actions">
           <button class="button primary" data-shop="pledge-issue" data-quote="${id}" ${amount > funds ? 'disabled' : ''}>签当放款</button>
-          <button class="button secondary" data-shop="pledge-expose" data-quote="${id}">当面斥假</button>
+          <button class="button secondary" data-shop="pledge-cite" data-quote="${id}" ${offer.examined ? '' : 'disabled'}>当面指证</button>
+          <button class="button secondary" data-shop="pledge-buyout" data-quote="${id}" ${offer.examined && PawnLoans.buyoutQuote(offer) <= funds ? '' : 'disabled'}>急售买断 <small>${money(PawnLoans.buyoutQuote(offer))}</small></button>
           <button class="button secondary" data-shop="pledge-salvage" data-quote="${id}" ${PawnLoans.SCRAP_OFFER > funds ? 'disabled' : ''}>废料买断 <small class="money">${money(PawnLoans.SCRAP_OFFER)}</small></button>
           <button class="button quiet" data-shop="pledge-decline" data-quote="${id}">婉拒</button>
         </div>`
       : `<div class="borrower-receipt"><p class="offer-status" role="status">${historyText[state](offer)}</p>
         ${state === 'pawned' ? '<p>当票按完成的拍卖轮次结算，到期后由顾客还本付息，或转为绝当。</p><button class="button secondary" type="button" data-shop="open-vault">查看保险库</button>' : ''}</div>`}`;
   }
+
+  PledgeOptics.bind($('borrower-quote'), (x, grazing) => {
+    const offer = market.borrowers.offer;
+    if (offer?.state !== 'open') return;
+    const prior = [offer.examined, offer.patience, offer.blindSectors?.length].join('/');
+    if (!PawnShop.actOnPledge(run(), market, offer.id, 'scan', reserved(), { x, grazing })) return;
+    if (prior === [offer.examined, offer.patience, offer.blindSectors?.length].join('/')) return;
+    onStateChanged();
+    if (offer.state === 'walked') { renderBorrowers(); return; }
+    const quote = $('borrower-quote');
+    quote.querySelector('.visitor-patience').outerHTML = patienceMeter(offer);
+    quote.querySelector('[data-shop="pledge-cite"]').disabled = !offer.examined;
+    quote.querySelector('[data-shop="pledge-buyout"]').disabled = !offer.examined || PawnLoans.buyoutQuote(offer) > run().cash - reserved();
+  });
 
   function renderHistory(id, log) {
     const history = $(id);
@@ -452,7 +499,7 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
     </div>
     <p class="counter-voice" role="status">${voice}</p>
     ${state === 'open' ? `
-      <div class="quote-total"><div><small>${lines.length > 1 ? `${lines.length} 件打包报价` : '当前报价'}</small><strong class="money">${money(amount)}</strong></div>
+      <div class="quote-total"><div><small>${offer.bundle ? offer.bundle + ' · 整套溢价' : lines.length > 1 ? `${lines.length} 件打包报价` : '当前报价'}</small><strong class="money">${money(amount)}</strong></div>
         <span class="muted">${offer.counterPrices ? `你的开价 ${money(offer.counterPrices.reduce((sum, price) => sum + price, 0))}`
           : `挂牌合计 ${money(lines.reduce((sum, line) => sum + line.ask, 0))}`}</span></div>
       ${lines.length === 1 ? items : ''}
@@ -542,6 +589,7 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
       const funds = run().cash - reserved();
       $('borrower-quote').querySelector('[data-shop="pledge-issue"]').disabled = application.amount > funds;
       $('borrower-quote').querySelector('[data-shop="pledge-salvage"]').disabled = PawnLoans.SCRAP_OFFER > funds;
+      $('borrower-quote').querySelector('[data-shop="pledge-buyout"]').disabled = !application.examined || PawnLoans.buyoutQuote(application) > funds;
     }
     renderClock(now);
     if (inBorrowers()) renderReputation();
@@ -669,16 +717,20 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
     }
     if (action.startsWith('pledge-')) {
       const mode = action.slice('pledge-'.length);
-      if (PawnShop.actOnPledge(run(), market, Number(quote), mode, reserved())) {
+      if (PawnShop.actOnPledge(run(), market, Number(quote), mode, reserved(), $('pledge-part')?.value)) {
         const state = market.borrowers.offer.state;
         if (mode === 'inspect') AuctionEffects.playInteraction('pawn-focus');
         if (state === 'pawned') AuctionEffects.playInteraction('pawn-stamp');
         if (mode === 'salvage' || mode === 'decline') AuctionEffects.playInteraction('pawn-paper');
-        if (state === 'pawned' || state === 'salvaged') onSpend();
+        if (['pawned', 'salvaged', 'proved', 'bought'].includes(state)) onSpend();
         else onStateChanged();
         announce('');
         render();
-        if (mode === 'inspect') $('borrower-quote').querySelector('.inspection-clue')?.focus({ preventScroll: true });
+        if (mode === 'inspect') $('borrower-quote').querySelector('.optics-field')?.focus({ preventScroll: true });
+      } else if (mode === 'buyout') {
+        announce('顾客拒绝了急售买断，仍可选择放款或婉拒。');
+      } else if (mode === 'cite') {
+        announce('先选定要指证的部位。');
       } else update(now);
     }
     if (action === 'supply-tool') {
@@ -710,13 +762,24 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
       onStateChanged();
     }
     if (action === 'start-repair') {
-      const job = Workshop.start(run(), id, target.dataset.method, now, reserved(), true);
+      const job = Workshop.start(run(), id, target.dataset.method, now, reserved(), true, forgeConfig());
       if (job) {
         PawnShop.invalidate(market, id, now);
         announce('');
         onRepair(null, true);
       }
       render();
+    }
+    if (action === 'align-part') {
+      const slider = target.parentElement.querySelector('input');
+      const fit = Workshop.align(run().repair, Number(id), slider.valueAsNumber);
+      if (fit) {
+        target.textContent = fit.fixed ? '已精准' : `偏差 ${fit.error}`;
+        target.dataset.fit = fit.fixed ? 'fixed' : 'offset';
+        AuctionEffects.playInteraction(fit.fixed ? 'pawn-focus' : 'repair-scrub');
+        onStateChanged();
+        update(now);
+      }
     }
     if (action === 'polish' || action === 'polish-help') surface.brush(action === 'polish-help');
     if (action === 'list-at-value' && PawnShop.setListing(run(), market, id, itemById(id)?.value, now)) listed(itemById(id));
@@ -756,5 +819,12 @@ function createPawnView({ run, active, needsAid, reserved, money, signed, tone, 
     }
   });
 
-  return { setPane, render, update, roundEnded, reset, get market() { return market; } };
+  function selectWorkshop(id) {
+    if (!itemById(id)) return false;
+    selectedId = run().workshopItemId = id;
+    setPane('workshop');
+    return true;
+  }
+
+  return { setPane, selectWorkshop, render, update, roundEnded, reset, get market() { return market; } };
 }

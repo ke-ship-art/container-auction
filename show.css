@@ -104,6 +104,12 @@ body {
 .hero-tag { color: #fff0bf; background: #100d09e8; border-color: #a97a46; box-shadow: 0 0 15px #fcb57b40; }
 .hero-caption h2 { font-size: clamp(22px, 3vw, 41px); font-weight: 900; text-shadow: 2px 3px #07070a, 0 0 26px #ffbe7359; }
 .hero-caption p { color: #f4d7b7; }
+.lot-panel > .hero-caption {
+  position: static; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 9px;
+  padding: 4px 12px; border-top: 1px solid #795539; background: #241914; flex: 0 0 auto;
+}
+.lot-panel > .hero-caption h2 { font-size: clamp(12px, 1.25vw, 17px); line-height: 1.25; text-shadow: none; }
+.lot-panel > .hero-caption p { margin: 0; font-size: 11px; line-height: 1.25; }
 
 .bid-top { background: radial-gradient(ellipse at 25% 0%, #433323, #1b1c1e 65%, #12161a); }
 .bid-top .section-heading h2 [data-icon], .feed h3 { color: var(--brass-light); }
@@ -544,7 +550,7 @@ body {
   z-index: 5; display: grid; place-items: center; isolation: isolate; color: #b4f9ef;
   --survey-glow: #74e3ce;
 }
-.lot-hero:has(.stage-survey:not([hidden])) :is(.hero-caption, .hero-tag, .flashlight-label, .flash-clue) { visibility: hidden; }
+.lot-hero:has(.stage-survey:not([hidden])) :is(.flashlight-label, .flash-clue) { visibility: hidden; }
 .stage-survey[data-mode="scope"] .survey-graphics {
   background: radial-gradient(circle at 35% 50%, transparent 40px, #c9ffeda2 42px, #11171be8 46px, #0b0e13ee 100%);
 }

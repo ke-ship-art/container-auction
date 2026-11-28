@@ -86,8 +86,59 @@ const PawnLoans = ((auction) => {
     const relic = relics.find(({ name }) => name === item.name);
     const loan = relic ? { ...offer.loan, area: relic.area, clue: relic.clue[Number(offer.loan.fake)] } : offer.loan;
     const restored = { ...offer, loan, customer, maxPatience, patience };
+    restored.blindSectors = Array.isArray(offer.blindSectors)
+      ? [...new Set(offer.blindSectors.filter((sector) => Number.isInteger(sector) && sector >= 0 && sector <= 10))].slice(0, 3) : [];
     delete restored.expiresAt;
     return restored;
+  }
+
+  function optics(offer) {
+    const family = relics.findIndex(({ name }) => name === offer.loan.item.name);
+    const index = Math.max(0, family);
+    const part = ['铭刻凹槽', '圈足露胎', '纸面墨迹', '落款边缘', '镀层断面'][index];
+    const alternatives = [['表盖接缝', '弧面磨痕'], ['胎面缩釉', '外缘旧磕'], ['页角纤维', '书页折口'],
+      ['画布织纹', '底色龟裂'], ['棱边磨耗', '钟座接缝']][index];
+    return { family: index, part, alternatives, target: [66, 33, 68, 70, 33][index] };
+  }
+
+  function scan(offer, x, grazing) {
+    if (offer.state !== 'open' || !offer.inspected || !Number.isFinite(x) || x < 0 || x > 100) return null;
+    const { target, family } = optics(offer);
+    const sensitive = family !== 2;
+    if (Math.abs(x - target) <= 12) {
+      if (!sensitive || grazing) offer.examined = true;
+      return { detail: Boolean(offer.examined), walked: false };
+    }
+    const sector = Math.floor(x / 10);
+    const swept = offer.blindSectors ??= [];
+    if (!swept.includes(sector)) swept.push(sector);
+    if (swept.length >= 4 && !offer.examined) {
+      offer.blindSectors = [];
+      offer.patience -= 1;
+    }
+    return { detail: false, walked: offer.patience === 0 };
+  }
+
+  function cite(run, offer, part) {
+    if (!offer.examined || !['detail', 'left', 'right'].includes(part)) return null;
+    if (!offer.loan.fake) return accuse(run, offer);
+    if (part !== 'detail') return 'uncorroborated';
+    const item = scrap(offer.loan);
+    item.name += ' · 验货抵偿';
+    intoInventory(run, item, `inspection-${offer.id}`, 0, '掌眼抵偿');
+    auction.post(run, { lot: 0, venue: '典当行' }, '当面举证 · 废料抵偿', 0);
+    return 'proved';
+  }
+
+  const buyoutQuote = (offer) => Math.ceil(offer.amount * (offer.customer.rank === 'A' ? 1.45 : offer.customer.rank === 'B' ? 1.26 : 1.1));
+
+  function buyout(run, offer, reserved = 0) {
+    const cost = buyoutQuote(offer);
+    if (!offer.examined || offer.loan.fake || cost > run.cash - reserved) return null;
+    const item = offer.loan.item;
+    intoInventory(run, item, `buyout-${offer.id}`, cost, '典当柜台买断');
+    auction.post(run, { lot: 0, venue: '典当行' }, `急售买断 · ${item.name}`, -cost);
+    return 'bought';
   }
 
   function record(pledges, message) {
@@ -156,7 +207,8 @@ const PawnLoans = ((auction) => {
     return result;
   }
 
-  return { TERM, SCRAP_OFFER, handbook, isBorrower, state, reputationRounds, accuse, propose, restore, issue, buyScrap, settleRound };
+  return { TERM, SCRAP_OFFER, handbook, isBorrower, state, reputationRounds, accuse, propose, restore, issue, buyScrap, settleRound,
+    optics, scan, cite, buyout, buyoutQuote };
 })(typeof module !== 'undefined' && module.exports ? require('./auction.js') : Auction);
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PawnLoans;

@@ -17,6 +17,7 @@ const PawnShop = require('./pawn-shop.js');
 const ProTools = require('./pro-tools.js');
 const Workshop = require('./workshop.js');
 const CollectibleArt = require('./collectible-art.js');
+const CargoWorkbench = require('./cargo-workbench.js');
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
 const middle = () => .5;
@@ -1049,4 +1050,465 @@ test('culture heat raises suitable retail and new pawn rates while tight credit 
   const baseline = Auction.createRound(normal, 0, middle);
   const conservative = Auction.createRound(tight, 0, middle);
   assert.ok(conservative.ai.every((buyer, index) => Math.abs(buyer.ceiling - baseline.ai[index].ceiling * .55) <= 1));
+});
+
+test('opponent unpacking reads the best find and virtual fine without touching the player or the lot', () => {
+  const run = Auction.createRun('spectator');
+  const round = Auction.createRound(run, 0, middle);
+  round.items = [
+    { name: '旧线缆', icon: 'box', value: 12, grade: { key: 'scrap' } },
+    { name: '青花缠枝纹瓷瓶', icon: 'vase', value: 880, grade: { key: 'rare', name: '稀有' } },
+    { name: '封存违禁品', icon: 'lock', value: 0, contraband: true, grade: { key: 'contraband' } },
+  ];
+  round.phase = 'done';
+  round.leader = 'xu';
+  round.price = 260;
+  const cash = run.cash;
+  const inventory = copy(run.inventory);
+  const entries = copy(run.entries);
+  const lot = copy(round);
+  const report = CargoWorkbench.lookBack(round);
+  assert.equal(report.best.name, '青花缠枝纹瓷瓶');
+  assert.deepEqual([report.market, report.seized, report.fine, report.net], [892, true, 78, 554]);
+  report.best.grade.key = 'scrap';
+  assert.deepEqual(copy(round), lot);
+  assert.equal(round.revealed.size, 0);
+  assert.equal(run.cash, cash);
+  assert.deepEqual(run.inventory, inventory);
+  assert.deepEqual(run.entries, entries);
+  round.leader = Auction.YOU;
+  assert.equal(CargoWorkbench.lookBack(round), null);
+});
+
+test('field salvage accepts only opened, unlisted scrap from this lot and books a single exact sale', () => {
+  const run = Auction.createRun('yard-salvage');
+  const shop = PawnShop.create(0);
+  const round = Auction.createRound(run, 0, middle);
+  assert.equal(Auction.enter(run, round, 0, middle), true);
+  assert.equal(Auction.playerBid(run, round, false, 1000), true);
+  Auction.advance(run, round, round.deadline);
+  Object.assign(round.items[0], { grade: { key: 'scrap', name: '废旧' }, value: 19 });
+  assert.equal(PawnShop.salvageScrap(run, shop, '1-1', round, 1), null);
+  assert.equal(Auction.reveal(run, round, 0), true);
+  const item = run.inventory[0];
+  const before = run.cash;
+  const entryCount = run.entries.length;
+  item.listing = { slot: 0, price: 20 };
+  assert.equal(PawnShop.salvageScrap(run, shop, item.id, round, 2), null);
+  item.listing = null;
+  run.repair = { itemId: item.id };
+  assert.equal(PawnShop.salvageScrap(run, shop, item.id, round, 3), null);
+  run.repair = null;
+  item.forged = { estimate: 800 };
+  assert.equal(PawnShop.salvageScrap(run, shop, item.id, round, 4), null);
+  delete item.forged;
+  item.grade.key = 'common';
+  assert.equal(PawnShop.salvageScrap(run, shop, item.id, round, 5), null);
+  item.grade.key = 'scrap';
+  assert.equal(run.cash, before);
+  assert.equal(run.entries.length, entryCount);
+  const expected = { count: 1, amount: 14, profit: 14 - Auction.invested(item) };
+  assert.deepEqual(PawnShop.salvageScrap(run, shop, item.id, round, 6), expected);
+  assert.deepEqual(run.inventory, []);
+  assert.equal(run.cash, before + expected.amount);
+  assert.equal(run.entries.at(-1).label, '现场废品回收');
+  assert.equal(run.entries.at(-1).profit, expected.profit);
+  assert.equal(PawnShop.salvageScrap(run, shop, item.id, round, 7), null);
+  assert.equal(run.entries.length, entryCount + 1);
+});
+
+test('SaveGame v1 persists torn cargo film and moved covers independently of opened loot', () => {
+  let stored = null;
+  const localStorage = { getItem: () => stored, setItem: (_, snapshot) => { stored = snapshot; } };
+  const save = vm.runInNewContext(readFileSync(path.join(__dirname, 'save-game.js'), 'utf8') + '\nSaveGame',
+    { Auction, Empire, PawnShop, PawnLoans, MarketSeasons, localStorage });
+  assert.equal(save.load(0), null);
+  const run = Auction.createRun('cargo-workbench');
+  run.cash = 90_000;
+  const round = Auction.createRound(run, Auction.OCEAN_PORT, middle);
+  const [a, b] = round.cargo.pallets;
+  assert.equal(Auction.enter(run, round, 0, middle), true);
+  assert.equal(Auction.playerBid(run, round, false, 1000), true);
+  Auction.advance(run, round, round.deadline);
+  assert.equal(CargoWorkbench.openPallet(round, a), true);
+  assert.equal(CargoWorkbench.clearCover(round, a.slots[1]), true);
+  assert.equal(Auction.reveal(run, round, a.slots[0]), true);
+  const layout = CargoWorkbench.layout(round);
+  assert.ok(layout.every(({ id, x }) => id === 'A' ? x < 50 : x > 50));
+  assert.equal(save.write(run, round, 25000, PawnShop.create(0)), 'saved');
+  const restored = save.load(80_000);
+  assert.equal(JSON.parse(stored).version, 1);
+  assert.deepEqual(copy(CargoWorkbench.layout(restored.round)), layout);
+  assert.equal(CargoWorkbench.palletOpen(restored.round, restored.round.cargo.pallets[0]), true);
+  assert.equal(CargoWorkbench.palletOpen(restored.round, restored.round.cargo.pallets[1]), false);
+  assert.equal(CargoWorkbench.coverCleared(restored.round, a.slots[1]), true);
+  assert.equal(restored.round.revealed.has(a.slots[0]), true);
+  assert.equal(restored.round.revealed.has(a.slots[1]), false);
+  assert.equal(CargoWorkbench.coverCleared(restored.round, b.slots[0]), false);
+  assert.equal(Auction.reveal(restored.run, restored.round, a.slots[0]), false);
+  assert.equal(restored.run.inventory.length, 1);
+  delete restored.round.search;
+  assert.equal(CargoWorkbench.palletOpen(restored.round, restored.round.cargo.pallets[0]), true);
+  assert.equal(CargoWorkbench.coverCleared(restored.round, a.slots[0]), true);
+});
+
+test('manual scanning uses authentic signal strengths and seals each committed report once', () => {
+  const run = Auction.createRun('inspection-console');
+  run.equipment = { scope: { charges: 2 }, detector: { charges: 2 } };
+  const round = Auction.createRound(run, 0, middle);
+  const item = round.items[0];
+  Object.assign(item, { name: '机械怀表', icon: 'watch', grade: { key: 'rare', name: '稀有' } });
+  round.scopeTarget = 0;
+  assert.equal(ProTools.signalFor(item), 2);
+  assert.equal(ProTools.surveyDetails(round, 'scope'), null);
+  assert.deepEqual(round.surveys, {});
+  assert.equal(ProTools.charges(run, 'scope'), 2);
+  assert.equal(ProTools.survey(run, round, 'scope'), true);
+  assert.equal(ProTools.survey(run, round, 'scope'), false);
+  assert.equal(ProTools.charges(run, 'scope'), 1);
+  assert.equal(round.surveys.scope, '发现【机械怀表】· 稀有');
+  assert.equal(ProTools.surveyDetails(round, 'scope').item.name, item.name);
+  assert.equal(ProTools.survey(run, round, 'detector'), true);
+  assert.equal(ProTools.survey(run, round, 'detector'), false);
+  assert.equal(ProTools.charges(run, 'detector'), 1);
+  assert.equal(round.surveys.detector, '高能贵金属反应');
+  assert.equal(round.surveyMeta.detector.strength, 2);
+});
+
+test('scope locks the chosen package and legacy calls still select the default high-value package', () => {
+  const run = Auction.createRun('scope-index');
+  run.equipment.scope = { charges: 3 };
+  const lot = Auction.createRound(run, 0, middle);
+  Object.assign(lot.items[0], { name: '便携胆机', icon: 'radio', value: 95 });
+  Object.assign(lot.items[1], { name: '少见轮毂', icon: 'box', value: 880 });
+  lot.items.slice(2).forEach((item) => { item.value = 10; });
+  const fallback = { ...lot, number: 2, surveys: {} };
+  assert.equal(ProTools.survey(run, lot, 'scope', 500), false);
+  assert.equal(ProTools.charges(run, 'scope'), 3);
+  assert.equal(ProTools.survey(run, lot, 'scope', 0), true);
+  assert.equal(lot.surveyMeta.scope.index, 0);
+  assert.equal(lot.surveyMeta.scope.item.icon, 'radio');
+  assert.match(lot.surveys.scope, /便携胆机/);
+  assert.ok(lot.surveyMeta.scope.estimate[0] <= 95 && lot.surveyMeta.scope.estimate[1] >= 95);
+  const legacy = { ...lot, surveyMeta: undefined };
+  assert.equal(ProTools.surveyDetails(legacy, 'scope').index, 0);
+  assert.equal(ProTools.survey(run, fallback, 'scope'), true);
+  assert.equal(fallback.surveyMeta.scope.index, 1);
+  assert.match(fallback.surveys.scope, /少见轮毂/);
+  assert.equal(ProTools.survey(run, fallback, 'scope', 0), false);
+  assert.equal(ProTools.charges(run, 'scope'), 1);
+});
+
+test('detector field varies with actual appraisals even within the same signal class', () => {
+  const small = { name: '旧箱', icon: 'box', grade: { key: 'common' }, value: 10 };
+  const prized = { ...small, name: '碳纤维组件', value: 6200 };
+  assert.equal(ProTools.signalFor(small), ProTools.signalFor(prized));
+  assert.ok(ProTools.fieldStrength(prized) - ProTools.fieldStrength(small) > .3);
+  assert.equal(ProTools.strongestIndex([small, prized]), 1);
+  assert.equal(ProTools.strongestIndex([small, prized, { contraband: true }]), 2);
+});
+
+test('21 cleaned cells finish early and convert a 20 percent roll only for precise discovery', () => {
+  const manual = counterFixture(100).run;
+  const item = manual.inventory[0];
+  item.condition = Auction.itemConditions.stained;
+  const assisted = copy(manual);
+  const timed = copy(manual);
+  const job = Workshop.start(manual, item.id, 'rust', 300, 0, true);
+  const cells = Array.from({ length: 21 }, (_, i) => i);
+  Workshop.polish(job, cells.slice(0, 20));
+  assert.equal(Workshop.finish(manual, 500, () => .20), null);
+  Workshop.polish(job, [20]);
+  manual.repair = copy(manual.repair);
+  const precise = Workshop.finish(manual, 510, () => .20);
+  assert.equal(precise.precise, true);
+  assert.equal(precise.discovered, true);
+  assert.equal(Workshop.finish(manual, 511, () => .20), null);
+  const helper = Workshop.start(assisted, item.id, 'rust', 300, 0, true);
+  Workshop.polish(helper, cells.slice(0, 20));
+  assert.equal(Workshop.assist(helper), true);
+  const easy = Workshop.finish(assisted, 510, () => .20);
+  assert.equal(easy.assisted, true);
+  assert.equal(easy.precise, false);
+  assert.equal(easy.discovered, false);
+  const oldJob = Workshop.start(timed, item.id, 'rust', 300, 0, true);
+  delete oldJob.workMode;
+  Workshop.polish(oldJob, cells);
+  assert.equal(Workshop.finish(timed, 510, () => .20), null);
+  assert.equal(Workshop.finish(timed, oldJob.ends, () => .20).discovered, false);
+});
+
+test('precise ordinary repairs add the exact work premium and repair advice identifies only genuine potential', () => {
+  const context = vm.createContext({ Workshop, BlackConsignment });
+  vm.runInContext(readFileSync(path.join(__dirname, 'pawn-view.js'), 'utf8'), context);
+  const run = counterFixture(100).run;
+  const item = run.inventory[0];
+  Object.assign(item, { name: '怀表', baseValue: 600, value: 360, condition: Auction.itemConditions.worn });
+  const advice = context.worthwhileRepair(item);
+  assert.equal(advice.discovery, false);
+  assert.equal(advice.lift, advice.value - advice.fee - 360);
+  assert.doesNotMatch(context.stockAdvice(run, item), /暗藏|鉴真/);
+  const stained = { ...item, listing: null, condition: Auction.itemConditions.stained, value: 210 };
+  assert.equal(context.worthwhileRepair(stained).discovery, true);
+  assert.match(context.stockAdvice(run, stained), /疑似暗藏款/);
+  assert.equal(context.worthwhileRepair({ ...stained, grade: { key: 'scrap' } }), null);
+  assert.equal(context.worthwhileRepair({ ...stained, grade: { key: 'fine' } }).discovery, false);
+  const job = Workshop.start(run, item.id, 'repair', 300, 0, true);
+  Workshop.polish(job, Array.from({ length: 21 }, (_, index) => index));
+  const receipt = Workshop.finish(run, 400, () => { throw new Error('worn item has no discovery roll'); });
+  assert.equal(receipt.premium, Math.round(job.method.value * .10));
+  assert.equal(item.value, job.method.value + receipt.premium);
+  assert.equal(Workshop.latestResult(run).premium, receipt.premium);
+});
+
+test('named collectibles use distinct material artwork in place of generic emblems', () => {
+  const cases = [
+    ['原木工坊椅', 'chair', 'furniture'], ['发烧级推挽胆机', 'radio', 'radio'],
+    ['名车原厂轮毂组', 'box', 'vehicle'], ['满绿翡翠玉牌', 'vase', 'jade'],
+    ['手工足金缠花项链', 'watch', 'jewel'], ['成套工具箱', 'box', 'toolbox'],
+    ['退役名车碳纤维组件', 'box', 'carbon'], ['精铸合金悬架组件', 'box', 'suspension'],
+    ['旧款跑车仪表组', 'box', 'gauge'],
+  ];
+  for (const [name, icon, expected] of cases) {
+    assert.match(CollectibleArt.markup({ name, icon, grade: { key: 'fine' } }, () => ''), new RegExp('data-relic="' + expected + '"'));
+  }
+});
+
+test('bait shifts a real bill to a rival and their grudge can make the next drop backfire', () => {
+  const { run, round } = liveAuction();
+  const before = run.rivalry.wallets.fang.bankroll;
+  round.items = [{ contraband: true, grade: { key: 'contraband' }, value: 0 }];
+  assert.equal(Auction.bait(run, round, 500), true);
+  assert.equal(Auction.drop(run, round, 600, () => 0), true);
+  assert.equal(round.leader, 'fang');
+  Auction.advance(run, round, round.deadline);
+  const record = run.rivalry.wallets.fang;
+  assert.equal(record.bankroll, before - round.price - Math.ceil(round.price * .30));
+  assert.equal(record.grudge, 2);
+  assert.equal(record.trust, -1);
+  assert.equal(round.opponentOutcome.trapped, true);
+  assert.equal(run.cash, Auction.STARTING_CASH);
+  run.lotNumber++;
+  const next = liveAuction(run).round;
+  assert.equal(next.ai[1].attitude, 'wary');
+  assert.equal(Auction.bait(run, next, 500), true);
+  assert.equal(Auction.drop(run, next, 600, () => .47), true);
+  assert.equal(next.bait.backfire, true);
+  Auction.advance(run, next, next.deadline);
+  assert.equal(next.phase, 'reveal');
+  assert.equal(run.cash, Auction.STARTING_CASH - next.price);
+});
+
+test('snipe accepts only the final two seconds, extends the clock and alerts recurring opponents', () => {
+  const { run, round } = liveAuction();
+  assert.equal(Auction.snipe(run, round, round.deadline - 2001), false);
+  const time = round.deadline - 1800;
+  assert.equal(Auction.snipe(run, round, time), true);
+  assert.equal(round.deadline, time + 5000);
+  assert.equal(round.ai.find(({ id }) => id === 'xu').passed, true);
+  assert.equal(Auction.snipe(run, round, round.deadline - 1000), false);
+  run.lotNumber = 2;
+  const second = liveAuction(run).round;
+  assert.equal(Auction.snipe(run, second, second.deadline - 1000), true);
+  run.lotNumber = 3;
+  const third = liveAuction(run).round;
+  assert.equal(third.alertTable, true);
+  Auction.snipe(run, third, third.deadline - 1000);
+  assert.equal(third.ai.find(({ id }) => id === 'xu').passed, false);
+});
+
+test('a buried compartment is uncovered physically, rejects a wrong code and reveals the hidden rare once', () => {
+  const run = Auction.createRun('cache');
+  run.lotNumber = 3;
+  const round = Auction.createRound(run, 0, middle, { price: 100, source: { title: '破产冷链柜' } });
+  Auction.enter(run, round, 0, middle);
+  Auction.playerBid(run, round, false, 1000);
+  Auction.advance(run, round, round.deadline);
+  const { index, year, state } = round.cache;
+  assert.equal(state, 'buried');
+  assert.equal(Auction.unlockCache(round, 'dial', '003', middle), false);
+  assert.equal(CargoWorkbench.clearCover(round, index), true);
+  assert.equal(Auction.reveal(run, round, index), false);
+  assert.equal(Auction.unlockCache(round, 'dial', '000', middle), 'incorrect');
+  assert.equal(Auction.unlockCache(round, 'dial', String(year).slice(-2) + '3', middle), 'open');
+  assert.equal(Auction.reveal(run, round, index), true);
+  assert.equal(Auction.reveal(run, round, index), false);
+  assert.equal(run.inventory[0].grade.key, 'rare');
+  assert.equal(run.inventory[0].condition.key, 'perfect');
+});
+
+test('red seal can settle at the lesser fine or confiscate exactly the current container cargo', () => {
+  for (const [choice, rng, total, fine] of [['shroud', middle, 1, 12], ['risk', () => 0, 0, 48]]) {
+    const { run, round } = liveAuction();
+    round.items = [round.items[0], { contraband: true, value: 0, grade: { key: 'contraband' } }];
+    round.price = 100;
+    round.leader = 'you';
+    Auction.advance(run, round, round.deadline);
+    assert.equal(Auction.reveal(run, round, 0), true);
+    assert.equal(Auction.flagRedSeal(round, 1, 0), true);
+    assert.equal(Auction.reveal(run, round, 1), false);
+    assert.equal(Auction.resolveRedSeal(run, round, choice, 1000, rng), true);
+    assert.equal(Auction.resolveRedSeal(run, round, choice, 1001, rng), false);
+    assert.equal(run.inventory.length, total);
+    assert.equal(run.cash, 900 - fine);
+    assert.equal(round.intake.count, total);
+    assert.equal(Auction.blackBanRounds(run) > 0, choice === 'risk');
+  }
+});
+
+test('workshop fast strokes damage glaze and hand-aligned parts earn a better finish', () => {
+  const damaged = counterFixture(100).run;
+  const item = damaged.inventory[0];
+  Object.assign(item, { condition: Auction.itemConditions.stained, baseValue: 600, value: 210 });
+  const rust = Workshop.start(damaged, item.id, 'rust', 0, 0, true);
+  for (let i = 0; i < 5; i++) Workshop.scrub(rust, [Workshop.weakCells[0]], 2);
+  const ruined = Workshop.finish(damaged, rust.ends, () => 0);
+  assert.equal(ruined.damaged, true);
+  assert.equal(ruined.discovered, false);
+  assert.equal(ruined.item.value, 210);
+  for (const misaligned of [false, true]) {
+    const { run } = counterFixture(100);
+    const piece = run.inventory[0];
+    Object.assign(piece, { condition: Auction.itemConditions.worn, baseValue: 600, value: 360 });
+    const job = Workshop.start(run, piece.id, 'repair', 0, 0, true);
+    Workshop.alignmentTargets.forEach((goal, index) => Workshop.align(job, index, misaligned ? goal + 16 : goal));
+    const joined = Workshop.finish(run, 100, middle);
+    assert.equal(joined.misaligned, misaligned);
+    assert.equal(joined.item.condition.key, misaligned ? 'restored' : 'pristine');
+    assert.equal(joined.premium > 0, !misaligned);
+  }
+});
+
+test('forge price, estimate and exposure come from the chosen commission', () => {
+  const secure = Workshop.forgeProfile({ greed: 20, disguise: 100 });
+  const reckless = Workshop.forgeProfile({ greed: 100, disguise: 0 });
+  assert.ok(secure.fee > reckless.fee && secure.multiplier < reckless.multiplier && secure.exposure < reckless.exposure);
+  const { run } = counterFixture(100);
+  const item = run.inventory[0];
+  Object.assign(item, { counterfeit: true, declaredValue: 1600 });
+  const job = Workshop.start(run, item.id, 'forge', 0, 0, true, reckless);
+  assert.equal(Workshop.finish(run, job.ends).item.forged.exposure, reckless.exposure);
+  assert.equal(run.cash, Auction.STARTING_CASH - reckless.fee);
+});
+
+test('pledge optics need the right zone and light, and only a proper accusation earns the fake', () => {
+  const run = Auction.createRun('macro');
+  const shop = PawnShop.create(0);
+  const offer = PawnLoans.propose(1, () => 0);
+  shop.borrowers.offer = offer;
+  assert.equal(PawnShop.actOnPledge(run, shop, 1, 'inspect'), true);
+  const { target } = PawnLoans.optics(offer);
+  assert.equal(PawnLoans.scan(offer, target, false).detail, false);
+  assert.equal(PawnShop.actOnPledge(run, shop, 1, 'cite', 0, 'detail'), false);
+  for (const x of [1, 12, 23, 34]) PawnShop.actOnPledge(run, shop, 1, 'scan', 0, { x, grazing: true });
+  assert.equal(offer.patience, 2);
+  assert.equal(offer.expiresAt, undefined);
+  assert.equal(PawnShop.actOnPledge(run, shop, 1, 'scan', 0, { x: target, grazing: true }), true);
+  assert.equal(PawnShop.actOnPledge(run, shop, 1, 'cite', 0, 'detail'), true);
+  assert.equal(offer.state, 'proved');
+  assert.equal(run.inventory[0].counterfeit, true);
+  assert.equal(run.cash, Auction.STARTING_CASH);
+});
+
+test('live consignment pays on the spot or confiscates once when pressure crosses the limit', () => {
+  for (const seize of [false, true]) {
+    const run = Auction.createRun('pressure');
+    run.cash = 20_000;
+    run.inventory.push({ id: 'fake', name: '游戏寄售品', cost: 100, value: 20, forged: { estimate: 4000, exposure: 1 } });
+    const round = Auction.createRound(run, 0, middle);
+    const listing = BlackConsignment.start(run, round, 'fake', 600, 0, middle, { live: true });
+    BlackConsignment.advance(run, 2400);
+    assert.equal(listing.price, 600);
+    if (seize) {
+      BlackConsignment.decide(run, 'press', 2500);
+      assert.ok(listing.price > 600);
+      BlackConsignment.advance(run, 3700);
+      BlackConsignment.decide(run, 'press', 3800);
+    } else BlackConsignment.decide(run, 'cashout', 2500);
+    assert.equal(listing.phase, seize ? 'seized' : 'sold');
+    assert.equal(run.cash, seize ? 18_800 : 20_600);
+    assert.equal(run.inventory.length, 0);
+    assert.equal(BlackConsignment.decide(run, 'cashout', 3000), null);
+  }
+});
+
+test('collector pays above shelf price for a complete set and removes the whole set atomically', () => {
+  const run = Auction.createRun('set-sale');
+  for (const [index, name] of ['胶片旁轴相机', '复古胆机', '签名版画'].entries()) {
+    run.inventory.push({ id: String(index), name, icon: 'box', value: 100, cost: 55, grade: { key: 'fine' },
+      condition: Auction.itemConditions.good, listing: { price: 100 } });
+  }
+  const shop = PawnShop.create(0);
+  shop.customerIndex = 0;
+  const offer = PawnShop.visit(run, shop, 100, middle);
+  assert.equal(offer.bundle, '经典光学套组');
+  assert.equal(offer.amount, 375);
+  assert.equal(PawnShop.accept(run, shop, offer.id, 101).profit, 210);
+  assert.equal(run.inventory.length, 0);
+  assert.equal(run.cash, Auction.STARTING_CASH + 375);
+});
+
+test('a seasonal museum exhibition doubles income and lifts matching bidders only in its own season', () => {
+  const run = Auction.createRun('seasonal-gallery');
+  MarketSeasons.hydrate(run);
+  while (MarketSeasons.at(run).key !== 'culture') run.lotNumber++;
+  run.museum.items.push(...['青花小瓶', '油画'].map((name, id) => ({
+    id: String(id), name, icon: id === 0 ? 'vase' : 'picture', value: 1000, grade: { key: 'rare' },
+  })));
+  const base = Museum.estimate(run);
+  assert.equal(Museum.exhibition(run).ready, true);
+  assert.equal(Museum.activateExhibition(run), true);
+  assert.deepEqual(Museum.estimate(run), { tickets: base.tickets * 2, sponsors: base.sponsors * 2 });
+  assert.equal(Museum.demand(run, run.museum.items[0]), 1.22);
+  run.lotNumber = MarketSeasons.at(run).last + 1;
+  assert.equal(Museum.demand(run, run.museum.items[0]), 1);
+  assert.deepEqual(Museum.estimate(run), base);
+});
+
+test('v1 restores a locked compartment, rival memory and the remaining red-seal window', () => {
+  const { run, round } = liveAuction();
+  round.leader = 'you';
+  round.items[1] = { name: '红封件', icon: 'lock', contraband: true, value: 0, grade: { key: 'contraband', name: '违禁' } };
+  Auction.advance(run, round, round.deadline);
+  round.cache = { index: 0, year: 1984, code: 841, state: 'buried', force: 0 };
+  CargoWorkbench.clearCover(round, 0);
+  assert.equal(Auction.unlockCache(round, 'pry', 'steady'), 'progress');
+  assert.equal(Auction.flagRedSeal(round, 1, 25000), true);
+  run.rivalry.wallets.fang.grudge = 3;
+  const shop = PawnShop.create(25000);
+  shop.borrowers.offer = PawnLoans.propose(++shop.borrowers.visitId, () => 0);
+  PawnShop.actOnPledge(run, shop, 1, 'inspect');
+  PawnShop.actOnPledge(run, shop, 1, 'scan', 0, { x: 66, grazing: true });
+  const context = vm.createContext({ Auction, MarketSeasons, Empire, PawnLoans, PawnShop, localStorage: {
+    value: null, getItem() { return this.value; }, setItem(_, value) { this.value = value; },
+  } });
+  vm.runInContext(readFileSync(path.join(__dirname, 'save-game.js'), 'utf8') + '\nthis.save = SaveGame;', context);
+  assert.equal(context.save.write(run, round, 25000, shop), 'saved');
+  const saved = context.save.load(3000);
+  assert.equal(saved.round.cache.force, 1);
+  assert.equal(saved.round.cache.state, 'locked');
+  assert.equal(saved.round.redSeal.until - 3000, 15000);
+  assert.equal(saved.run.rivalry.wallets.fang.grudge, 3);
+  assert.equal(saved.market.borrowers.offer.examined, true);
+  assert.equal(saved.market.borrowers.offer.expiresAt, undefined);
+});
+
+test('a failed visual accusation damages reputation, while a discounted genuine buyout books once', () => {
+  for (const action of ['cite', 'buyout']) {
+    const run = Auction.createRun('genuine-pledge');
+    run.cash = 3000;
+    const shop = PawnShop.create(0);
+    const offer = PawnLoans.propose(++shop.borrowers.visitId, middle);
+    shop.borrowers.offer = offer;
+    PawnShop.actOnPledge(run, shop, 1, 'inspect');
+    const { target } = PawnLoans.optics(offer);
+    PawnShop.actOnPledge(run, shop, 1, 'scan', 0, { x: target, grazing: true });
+    const quote = PawnLoans.buyoutQuote(offer);
+    assert.equal(PawnShop.actOnPledge(run, shop, 1, action, 0, 'detail'), true);
+    assert.equal(offer.state, action === 'cite' ? 'insulted' : 'bought');
+    assert.equal(PawnShop.actOnPledge(run, shop, 1, action, 0, 'detail'), false);
+    assert.equal(run.inventory.length, Number(action === 'buyout'));
+    assert.equal(PawnLoans.reputationRounds(run), action === 'cite' ? 3 : 0);
+    assert.equal(run.cash, 3000 - (action === 'buyout' ? quote : 0));
+  }
 });

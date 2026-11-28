@@ -18,6 +18,8 @@
   <link rel="stylesheet" href="endgame-market.css">
   <link rel="stylesheet" href="hall-ceremonies.css">
   <link rel="stylesheet" href="auction-catalog.css">
+  <link rel="stylesheet" href="cargo-workbench.css">
+  <link rel="stylesheet" href="system-play.css">
   <script defer src="market-seasons.js"></script>
   <script defer src="marine-cargo.js"></script>
   <script defer src="auction.js"></script>
@@ -25,15 +27,19 @@
   <script defer src="pawn-loans.js"></script>
   <script defer src="empire.js"></script>
   <script defer src="black-consignment.js"></script>
+  <script defer src="museum.js"></script>
   <script defer src="pawn-shop.js"></script>
   <script defer src="workshop.js"></script>
   <script defer src="pro-tools.js"></script>
-  <script defer src="museum.js"></script>
   <script defer src="save-game.js"></script>
   <script defer src="collectible-art.js"></script>
   <script defer src="effects.js"></script>
+  <script defer src="cargo-workbench.js"></script>
+  <script defer src="cargo-inspection.js"></script>
+  <script defer src="cargo-search-view.js"></script>
   <script defer src="auction-stage-view.js"></script>
   <script defer src="workshop-surface.js"></script>
+  <script defer src="pledge-optics.js"></script>
   <script defer src="pawn-view.js"></script>
   <script defer src="empire-view.js"></script>
   <script defer src="consignment-view.js"></script>
@@ -88,6 +94,7 @@
             <div class="lot-hero" id="lot-hero">
               <img id="lot-image" src="assets/garage.webp" alt="" width="1536" height="488" fetchpriority="high">
               <div class="lot-scrim"></div>
+              <div id="inspection-packages" class="inspection-packages" aria-hidden="true"></div>
               <canvas id="lot-lighting" class="lot-lighting" aria-hidden="true"></canvas>
               <span class="stage-frame" aria-hidden="true"></span>
               <div class="flashlight" id="flashlight" hidden>
@@ -102,9 +109,14 @@
                 <div class="survey-projection" id="survey-projection"></div>
                 <button type="button" class="survey-close" aria-label="收起仪器投影">×</button>
               </div>
+              <div id="inspection-rig" class="inspection-rig" aria-hidden="true" hidden>
+                <span class="optical-reticle"></span>
+                <div class="detector-vu"><span>金属脉冲</span><div><i></i></div><meter min="0" max="1" value="0"></meter></div>
+              </div>
+              <div id="stage-tell" class="stage-tell" hidden></div>
               <span class="hero-tag"><span data-icon="tag"></span><span id="lot-id">拍品 001</span></span>
-              <div class="hero-caption"><h2 id="lot-title">老城区 · 自助仓库</h2><p id="lot-description">逾期仓储单元</p></div>
             </div>
+            <div class="hero-caption" id="hero-caption"><h2 id="lot-title">老城区 · 自助仓库</h2><p id="lot-description">逾期仓储单元</p></div>
             <div class="clues">
               <h3><span data-icon="eye"></span>现场线索</h3>
               <dl>
@@ -123,6 +135,11 @@
                 <button class="button consignment-entry" data-action="consign" hidden><span data-icon="gavel"></span>黑市寄售</button>
                 <button class="button quiet" data-action="tools">工具柜</button>
               </div>
+              <div class="inspection-actions" id="inspection-actions" hidden>
+                <span id="inspection-status" role="status"></span>
+                <button class="button primary" id="inspection-confirm" type="button"></button>
+                <button class="button quiet" id="inspection-cancel" type="button">收起仪器</button>
+              </div>
               <div id="scan-report" class="scan-report" role="status" hidden></div>
             </div>
           </section>
@@ -130,6 +147,7 @@
           <section class="panel result" id="result" hidden aria-labelledby="result-title">
             <div class="section-heading">
               <h2 id="result-title" tabindex="-1"></h2>
+              <small id="result-lot-venue" class="result-lot-venue"></small>
               <span class="status" id="result-tag"></span>
             </div>
             <p class="muted" id="result-note"></p>
@@ -139,6 +157,7 @@
                 <div class="seal-hardware"><i></i><i></i><span data-icon="lock"></span></div>
               </div>
               <div class="seal-caption"><span id="seal-tag"></span><strong id="seal-title"></strong></div>
+              <button class="seal-strike" id="seal-strike" type="button" aria-label="连击锁扣或划切锁链"><span>敲击或沿链划切</span><meter max="3" value="0"></meter></button>
               <div class="seal-sparks" aria-hidden="true"></div>
               <div class="seal-header" aria-hidden="true"></div>
               <div class="seal-threshold" aria-hidden="true"></div>
@@ -175,6 +194,11 @@
               <button class="button secondary" data-action="skip" hidden>快进到结果</button>
             </div>
             <div class="control-note" id="control-note" aria-live="polite"></div>
+            <div class="table-tactics" id="table-tactics" aria-label="拍桌战术" hidden>
+              <button class="button secondary" data-action="bait">虚晃诱抬</button>
+              <button class="button secondary" data-action="drop">撒手甩锅</button>
+              <button class="button secondary" data-action="snipe">死盯压秒</button>
+            </div>
           </div>
           <div class="activity" id="activity">
             <div class="feed">
@@ -309,6 +333,7 @@
         <button class="button secondary" data-action="shop">查看仓库</button>
       </div>
       <div class="museum-stats metrics" id="museum-stats"></div>
+      <section class="museum-exhibition panel" id="museum-exhibition" aria-label="本季主题特展"></section>
       <div class="museum-footer">
         <span id="museum-income"></span>
         <button class="button primary" data-action="museum-day" hidden>开馆至明天</button>

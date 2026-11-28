@@ -9,6 +9,7 @@ function createWorkshopSurface(bench, { job, onPolish }) {
   let lastSound = -Infinity;
   let maskedCanvas;
   let dirtyTexture;
+  let lastDamage = -Infinity;
 
   function grimeTexture(canvas) {
     const texture = document.createElement('canvas');
@@ -74,7 +75,7 @@ function createWorkshopSurface(bench, { job, onPolish }) {
       dirtyTexture = grimeTexture(canvas);
     }
     const cleaned = job().polished ?? [];
-    if (cleaned.length === cells.length) return;
+    if (cleaned.length === cells.length || job().workMode === 'assisted') return;
     ctx.drawImage(dirtyTexture, 0, 0);
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
@@ -89,23 +90,54 @@ function createWorkshopSurface(bench, { job, onPolish }) {
       ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
     ctx.restore();
+    for (const cell of Workshop.weakCells) {
+      const x = (cell % columns + .45) * w;
+      const y = (Math.floor(cell / columns) + .46) * h;
+      ctx.beginPath();
+      ctx.moveTo(x - 19, y + 8);
+      ctx.lineTo(x - 5, y + 3);
+      ctx.lineTo(x + 1, y - 7);
+      ctx.lineTo(x + 14, y - 10);
+      ctx.moveTo(x - 5, y + 3);
+      ctx.lineTo(x + 9, y + 10);
+      ctx.strokeStyle = '#ffc28b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
   }
 
   function refresh(now) {
     const current = job();
     const timer = bench.querySelector('#repair-progress');
     if (!current || !timer) return;
-    const total = cells.length;
-    const cleaned = current.polished?.length ?? 0;
-    const remaining = Math.max(0, current.ends - now);
-    const label = `${Math.ceil(remaining / 100) / 10} 秒 · ${Math.round(cleaned / total * 100)}% 已擦净`;
+    const clean = Workshop.coverage(current);
+    const percent = Math.round(100 * clean);
+    const remaining = Workshop.remaining(current, now);
+    const label = current.alignment ? `${current.alignment.filter((fit) => fit !== null && fit <= 5).length}/3 件精准落榫`
+      : current.method.id === 'forge' ? `${Math.ceil(remaining / 1000)} 秒 · 封蜡晾干`
+      : `${percent}% 已擦净 · 伤釉 ${current.damage ?? 0}/6${remaining ? ' · ' + (Math.ceil(remaining / 100) / 10) + ' 秒保底' : ' · 正在收尾'}`;
     if (timer.textContent !== label) timer.textContent = label;
     const canvas = bench.querySelector('canvas[data-polish]');
-    if (canvas) canvas.style.opacity = String(Math.max(.26, remaining / (current.ends - current.began)));
+    if (!canvas) return;
+    const media = canvas.closest('.bench-media');
+    media.style.setProperty('--clean-glow', Math.max(0, clean - .25) * .9);
+    const milestone = clean >= Workshop.surface.precision ? 3 : percent >= 65 ? 2 : percent >= 35 ? 1 : 0;
+    if (media.dataset.cleanStage !== String(milestone)) {
+      media.dataset.cleanStage = milestone;
+      const labels = media.dataset.repairTrace === 'maker'
+        ? ['浮尘待清', '露出底色', '疑似款窗 · 尚待核验', '精工收尾']
+        : ['浮尘待清', '露出底色', '边角显出光泽', '精工收尾'];
+      media.querySelector('[data-clean-read]').textContent = labels[milestone];
+    }
   }
 
-  function apply(indices, point) {
-    if (!Workshop.polish(job(), indices)) return;
+  function apply(indices, point, speed = 0) {
+    const before = job()?.damage ?? 0;
+    if (!Workshop.scrub(job(), indices, performance.now() - lastDamage > 140 ? speed : 0)) return;
+    if ((job()?.damage ?? 0) > before) {
+      lastDamage = performance.now();
+      AuctionEffects.playInteraction('scan-alert');
+    }
     paint();
     refresh(performance.now());
     onPolish();
@@ -129,7 +161,8 @@ function createWorkshopSurface(bench, { job, onPolish }) {
     if (!canvas || !previous || event.pointerId !== activePointer) return;
     const rect = canvas.getBoundingClientRect();
     const bound = (n) => Math.min(.9999, Math.max(0, n));
-    const next = { x: bound((event.clientX - rect.left) / rect.width), y: bound((event.clientY - rect.top) / rect.height) };
+    const next = { x: bound((event.clientX - rect.left) / rect.width), y: bound((event.clientY - rect.top) / rect.height), at: event.timeStamp };
+    const speed = Math.hypot((next.x - previous.x) * rect.width, (next.y - previous.y) * rect.height) / Math.max(12, next.at - previous.at);
     const n = Math.max(1, Math.ceil(Math.hypot(next.x - previous.x, next.y - previous.y) * 18));
     const indices = Array.from({ length: n + 1 }, (_, i) => {
       const x = previous.x + (next.x - previous.x) * i / n;
@@ -137,15 +170,19 @@ function createWorkshopSurface(bench, { job, onPolish }) {
       return Math.floor(y * rows) * columns + Math.floor(x * columns);
     });
     previous = next;
-    apply(indices, next);
+    apply(indices, next, speed);
   }
   bench.addEventListener('pointerdown', (event) => {
     const canvas = event.target.closest('canvas[data-polish]');
     if (!canvas || event.button !== 0 || activePointer !== null) return;
     const rect = canvas.getBoundingClientRect();
-    previous = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+    previous = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height, at: event.timeStamp };
     activePointer = event.pointerId;
-    canvas.setPointerCapture(event.pointerId);
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch (error) {
+      if (error.name !== 'NotFoundError') throw error;
+    }
     stroke(event);
   });
   bench.addEventListener('pointermove', (event) => {
@@ -167,7 +204,12 @@ function createWorkshopSurface(bench, { job, onPolish }) {
   function brush(all) {
     const clean = new Set(job()?.polished ?? []);
     const pending = cells.filter((cell) => !clean.has(cell));
-    apply(all ? pending : pending.slice(0, 4));
+    if (all) {
+      if (!Workshop.assist(job())) return;
+      paint();
+      refresh(performance.now());
+      onPolish();
+    } else apply(pending.slice(0, 4));
   }
 
   return { paint, refresh, brush };

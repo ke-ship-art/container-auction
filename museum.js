@@ -1,6 +1,6 @@
 'use strict';
 
-const Museum = ((auction) => {
+const Museum = ((auction, seasons) => {
   const milestones = [
     { id: 'rookie', name: '初入江湖', detail: '首次拍下集装箱', reached: (run) => run.wins >= 1 },
     { id: 'gold', name: '黄金圣手', detail: '已实现净收益达到 ¥5,000', reached: (run) => run.peakRealized >= 5000 },
@@ -14,6 +14,33 @@ const Museum = ((auction) => {
 
   const crownEligible = (item) => !item.forged && Boolean(points[item.grade.key])
     && (item.condition.key === 'pristine' || (item.grade.key === 'legend' && item.condition.key === 'perfect'));
+  const themes = {
+    rain: { name: '远洋艺藏展', matches: (item) => Boolean(item.route) },
+    culture: { name: '东方陶瓷与书画雅集', matches: seasons.isCultural },
+    tight: { name: '百年精密机械展', matches: (item) => ['watch', 'camera', 'radio', 'clock'].includes(item.icon) },
+    trade: { name: '丝路金玉展', matches: (item) => /足金|镶金|金饰|翡翠|玉牌|玉石|金条|黄金/.test(item.name) },
+  };
+
+  function exhibition(run, lot = run.lotNumber) {
+    const { key, first, last } = seasons.at(run, lot);
+    const theme = themes[key];
+    const ids = run.museum.items.filter(theme.matches).map(({ id }) => id);
+    const hold = run.museum.exhibition;
+    return { key, first, last, name: theme.name, ids, ready: ids.length >= 2,
+      active: ids.length >= 2 && hold?.key === key && hold.first === first };
+  }
+
+  function activateExhibition(run) {
+    const { active, ready, key, first } = exhibition(run);
+    if (!ready || active) return false;
+    run.museum.exhibition = { key, first };
+    return true;
+  }
+
+  function demand(run, item) {
+    const show = exhibition(run);
+    return show.active && themes[show.key].matches(item) ? 1.22 : 1;
+  }
 
   function crown(run) {
     return run.museum.items.find((item) => item.id === run.museum.crown?.id && crownEligible(item));
@@ -36,15 +63,16 @@ const Museum = ((auction) => {
     return item;
   }
 
-  function estimate(run) {
+  function estimate(run, lot = run.lotNumber) {
     const exhibit = crown(run);
     const bonusValue = exhibit ? exhibit.value / 2 : 0;
     const bonusPoints = exhibit ? points[exhibit.grade.key] / 2 : 0;
-    return { tickets: Math.floor((auction.galleryWorth(run) + bonusValue) * 4 / 100), sponsors: (reputation(run) + bonusPoints) * 12 };
+    const resonance = exhibition(run, lot).active ? 2 : 1;
+    return { tickets: Math.floor((auction.galleryWorth(run) + bonusValue) * 4 / 100) * resonance, sponsors: (reputation(run) + bonusPoints) * 12 * resonance };
   }
 
   function distribute(run, lot) {
-    const { tickets, sponsors } = estimate(run);
+    const { tickets, sponsors } = estimate(run, lot || run.lotNumber);
     const source = { lot, venue: '私人珍宝馆' };
     if (tickets) auction.post(run, source, '珍宝馆门票分红', tickets, tickets);
     if (sponsors) auction.post(run, source, '珍宝馆赞助款', sponsors, sponsors);
@@ -76,7 +104,9 @@ const Museum = ((auction) => {
     return run.badges;
   }
 
-  return { milestones, reputation, eligible, crownEligible, crown, setCrown, collect, estimate, settleRound, canWait, newDay, award };
-})(typeof module !== 'undefined' && module.exports ? require('./auction.js') : Auction);
+  return { milestones, reputation, eligible, crownEligible, crown, setCrown, collect, estimate, settleRound, canWait, newDay, award,
+    exhibition, activateExhibition, demand };
+})(typeof module !== 'undefined' && module.exports ? require('./auction.js') : Auction,
+  typeof module !== 'undefined' && module.exports ? require('./market-seasons.js') : MarketSeasons);
 
 if (typeof module !== 'undefined' && module.exports) module.exports = Museum;

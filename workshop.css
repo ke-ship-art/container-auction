@@ -73,6 +73,18 @@
 .bench-media canvas, .repair-dust { position: absolute; inset: 0; width: 100%; height: 100%; }
 .bench-media canvas { z-index: 2; touch-action: none; cursor: crosshair; }
 .bench-media canvas:focus-visible { outline-offset: -4px; }
+.repair-trace {
+  position: absolute; z-index: 1; inset: 28% 18% 20%; pointer-events: none;
+  background: radial-gradient(ellipse at 58% 55%, #f0c17d5e 0 14%, transparent 62%);
+  opacity: var(--clean-glow, 0); transition: opacity .22s;
+}
+.bench-media[data-repair-trace="maker"] .repair-trace::after {
+  content: "◇"; position: absolute; right: 10%; bottom: 13%; width: 26px; height: 26px;
+  display: grid; place-items: center; rotate: -12deg; border: 2px double #edb276; border-radius: 3px;
+  color: #f2b483; font-size: 22px; line-height: 1; text-shadow: 0 0 9px #ffc584; background: #592f33;
+}
+.bench-craft { color: #ffcf88; font-weight: 750; }
+@media (prefers-reduced-motion: reduce) { .repair-trace { transition: none; } }
 .repair-dust { z-index: 3; pointer-events: none; overflow: hidden; }
 .repair-dust i {
   position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #f3d8a6; box-shadow: 0 0 4px #f3d8a6;
